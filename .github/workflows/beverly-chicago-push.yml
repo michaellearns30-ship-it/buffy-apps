@@ -1,0 +1,34 @@
+name: Temp push Beverly Chicago map
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Pull latest and download live studio files
+        run: |
+          set -euo pipefail
+          git pull --rebase origin main
+          mkdir -p studio/maps
+          base=https://ember-3d-dnb0ac.freebuff.site/studio
+          curl -fsSL "$base/art.js?cb=chicago-push-1" -o studio/art.js
+          curl -fsSL "$base/chicago.js?cb=chicago-push-1" -o studio/chicago.js
+          curl -fsSL "$base/shapes.js?cb=chicago-push-1" -o studio/shapes.js
+          curl -fsSL "$base/view.js?cb=chicago-push-1" -o studio/view.js
+          curl -fsSL "$base/maps/beverly.json?cb=chicago-push-1" -o studio/maps/beverly.json
+          printf '%s\n' '8aab1c262b5e1a4b2df3a247dfa1c33e88e3f0e72fc23815b6d28dfe1f349eaf  studio/art.js' 'a347f72cb18994466870aa2d979b704f2a57698e6a6754da653a87feb6c27e0c  studio/chicago.js' '56dab7dc64c6cf74e88822c585e84101375a7cabec9b8ca032e2173c0b350a11  studio/shapes.js' '0fbbfd00b796971bb93662ede159c5e054c851d18d0ab78d7b43d57352b96f65  studio/view.js' '53c07192b5f05b252761134207ee21b08229709aa1a42dfb6ac61a8597067218  studio/maps/beverly.json' | sha256sum -c -
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name Freebuff
+          git config user.email freebuff@users.noreply.github.com
+          git add studio/art.js studio/chicago.js studio/shapes.js studio/view.js studio/maps/beverly.json
+          git commit -m 'Add Chicago Beverly map and shape support'
+          git rm .github/workflows/beverly-chicago-push.yml
+          git commit -m 'Remove temporary push workflow'
+          git push origin HEAD:main
