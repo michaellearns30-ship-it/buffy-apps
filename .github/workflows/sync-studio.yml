@@ -1,0 +1,43 @@
+name: Sync studio window files
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-studio.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify studio files
+        run: |
+          set -euo pipefail
+          base="https://ember-3d-dnb0ac.freebuff.site/studio"
+          for f in shapes.js view.js app.js; do
+            curl -fsSL "$base/$f" -o "studio/$f"
+          done
+          cat > /tmp/sums <<'EOF'
+          e165fa50df7ae342d32a7495362c18bc123594427df5fce7522693f155da6a84  studio/shapes.js
+          11319b1b683e07c4b80ed6a7b4809030321d0f31ed8384fe0d52af548148a55a  studio/view.js
+          addaa268601dff97b2aa927a31ac328cde2b662e1960a0b1e645808160c9f01c  studio/app.js
+          EOF
+          sed -i 's/^          //' /tmp/sums
+          sha256sum -c /tmp/sums
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add studio/shapes.js studio/view.js studio/app.js
+          if git diff --cached --quiet; then
+            echo "Already in sync"
+          else
+            git commit -m "Update studio window editing files"
+            git push
+          fi
