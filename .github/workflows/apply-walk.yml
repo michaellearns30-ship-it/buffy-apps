@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - walk.patch
+      - .github/workflows/apply-walk.yml
 permissions:
   contents: write
 jobs:
@@ -17,4 +18,4 @@ jobs:
           git add studio/app.js studio/bridge.js studio/player.js studio/view.js studio/world.js
           git rm walk.patch .github/workflows/apply-walk.yml
           git commit -m "Make walk mode stand on bridge decks"
-          git push
+          git push origin HEAD:main
