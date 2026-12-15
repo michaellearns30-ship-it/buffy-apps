@@ -15,7 +15,7 @@ export const ACTION_NAMES = Object.freeze({
 });
 
 export const DEFAULT_SRT_MINUTES = 50;
-export const DEFAULT_WARNING_MINUTES = 5;
+export const DEFAULT_WARNING_MINUTES = 2;
 export const TIMER_LIMITS = Object.freeze({
   srtMin: 1,
   srtMax: 480,
