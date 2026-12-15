@@ -1,0 +1,135 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: #182024; color: #e9eef1;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+#hud {
+  position: fixed; inset: 0; display: flex; flex-direction: column;
+  justify-content: space-between; pointer-events: none;
+  padding: max(6px, env(safe-area-inset-top)) 8px max(6px, env(safe-area-inset-bottom));
+}
+#hud > * { pointer-events: auto; }
+
+/* leave room at the right so the eye button never covers the Shadows button */
+.bar { display: flex; align-items: center; gap: 6px; padding-right: 52px; }
+/* neon night: one cheap rain overlay. Both layers only move with transform and
+   opacity, so the graphics chip composites them and the scene does not redraw. */
+#rain { position: fixed; inset: 0; pointer-events: none; display: none; overflow: hidden; }
+body[data-style="neon"] #rain { display: block; }
+#rain i { position: absolute; left: 0; right: 0; display: block; will-change: transform, opacity; backface-visibility: hidden; }
+#rain .streaks {
+  top: -8%; bottom: -8%;
+  background-image: repeating-linear-gradient(101deg, rgba(190,220,255,0) 0 9px, rgba(190,220,255,.12) 9px 10px, rgba(190,220,255,0) 10px 19px);
+  animation: rainFall 1.8s linear infinite;
+}
+@keyframes rainFall { from { transform: translate3d(0, -6%, 0); } to { transform: translate3d(0, 6%, 0); } }
+.brand { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .8; margin-right: 2px; }
+.seg { display: flex; background: rgba(12,18,21,.72); border: 1px solid rgba(255,255,255,.12); border-radius: 10px; overflow: hidden; }
+.seg button {
+  min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: #cfd9de;
+  font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .01em;
+}
+.seg button.on { background: #e7eef2; color: #182024; }
+.seg.small button { min-height: 44px; padding: 0 10px; font-size: 12px; }
+
+button, select { font: inherit; }
+.mini {
+  min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14);
+  background: rgba(12,18,21,.72); color: #dfe7eb; font-size: 12px; font-weight: 600;
+}
+.mini[aria-pressed="true"] { background: rgba(255,214,150,.18); border-color: rgba(255,214,150,.5); color: #ffe2b4; }
+
+.panel {
+  margin: 6px 0 auto; background: rgba(12,18,21,.82); border: 1px solid rgba(255,255,255,.1);
+  border-radius: 12px; padding: 4px 8px; backdrop-filter: blur(6px);
+}
+.row { display: flex; align-items: center; gap: 10px; min-height: 48px; }
+.row.wrap { flex-wrap: wrap; gap: 8px; padding: 2px 0; }
+.row[hidden] { display: none; }
+.lbl { font-size: 12px; color: #a9b8bf; min-width: 52px; }
+.lbl b { color: #eef4f7; }
+input[type=range] { flex: 1; min-height: 44px; accent-color: #ffd08a; background: transparent; }
+
+select {
+  min-height: 44px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14);
+  background: #1d2529; color: #e9eef1; font-size: 13px; padding: 0 8px; flex: 1; min-width: 120px;
+}
+.stepper { display: flex; align-items: center; background: #1d2529; border: 1px solid rgba(255,255,255,.14); border-radius: 10px; }
+.stepper button { width: 44px; height: 44px; border: 0; background: transparent; color: #e9eef1; font-size: 18px; }
+.stepper b { min-width: 22px; text-align: center; font-size: 14px; }
+
+.tools { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0; scrollbar-width: none; }
+.tools::-webkit-scrollbar { display: none; }
+.tool {
+  flex: 0 0 auto; min-width: 62px; height: 54px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12);
+  background: rgba(12,18,21,.8); color: #cfd9de; font-size: 11px; font-weight: 600;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+}
+.tool span.ico { font-size: 17px; line-height: 1; }
+.tool.on { background: #e7eef2; color: #182024; border-color: #fff; }
+
+.actions { display: flex; gap: 6px; margin-top: 4px; }
+.actions button {
+  min-height: 48px; border-radius: 12px; border: 1px solid rgba(255,255,255,.14);
+  background: rgba(12,18,21,.82); color: #dfe7eb; font-size: 13px; font-weight: 600; padding: 0 14px;
+}
+.actions .big { flex: 1; background: #ffd08a; color: #22190c; border-color: #ffd08a; font-size: 15px; }
+.actions .big.cam { background: #8fc9e8; border-color: #8fc9e8; }
+
+.foot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 5px 2px 2px; line-height: 1.25; }
+.notice { font-size: 10.5px; color: #a5b6bd; }
+.stat { font-size: 10px; color: #9fb0b8; font-variant-numeric: tabular-nums; opacity: .85; white-space: nowrap; }
+
+.sheet { position: fixed; inset: 0; background: rgba(6,10,12,.55); display: flex; align-items: flex-end; z-index: 20; }
+.sheet[hidden] { display: none; }
+.sheet-in {
+  width: 100%; background: #182024; border-top: 1px solid rgba(255,255,255,.12);
+  border-radius: 16px 16px 0 0; padding: 12px 12px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px;
+}
+.sheet-in h2 { margin: 0 0 2px; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; opacity: .7; }
+.sheet-in button {
+  min-height: 48px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14);
+  background: #1d2529; color: #e9eef1; font-size: 14px; font-weight: 600;
+}
+.sheet-in button.dim { opacity: .7; }
+
+/* eye button: always on screen, in the top right corner, at least 44 x 44 */
+#eye {
+  position: fixed; top: max(8px, env(safe-area-inset-top)); right: 8px; width: 44px; height: 44px;
+  padding: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,.18);
+  background: rgba(12,18,21,.82); color: #dfe7eb; display: flex; align-items: center; justify-content: center;
+  z-index: 30;
+}
+#eye[aria-pressed="true"] { background: #e7eef2; color: #182024; border-color: #fff; }
+.hideRow { display: flex; gap: 8px; }
+.hideRow button { flex: 1; }
+/* hide the bottom tool row only */
+body.hide-tools .tools { display: none; }
+/* hide every panel, the eye button stays */
+body.hide-all #hud > * { display: none; }
+.tiny { font-size: 11px; color: #8fa1a9; margin: 2px 0 0; min-height: 14px; }
+
+/* taken spot: a short soft message above the tool row. It is hidden until a
+   placement is refused, it never blocks a tap, and it goes away by itself. */
+#hint {
+  display: none; align-self: center; max-width: 94%; margin: 0 0 6px;
+  padding: 7px 13px; border-radius: 999px; text-align: center;
+  background: rgba(18,22,26,.78); color: #f3ebe7; border: 1px solid rgba(190,110,100,.55);
+  font-size: 12.5px; font-weight: 600; letter-spacing: .01em;
+  pointer-events: none;
+}
+#hint.on { display: block; animation: hintIn .22s ease both; }
+@keyframes hintIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* narrow phones: drop the STUDIO word and tighten the style buttons so the six
+   styles and the eye all fit on one row (Shadows wraps to the next row) */
+@media (max-width: 520px) {
+  .brand { display: none; }
+  .seg button { padding: 0 3px; font-size: 9.5px; }
+  .bar { gap: 4px; padding-right: 46px; flex-wrap: wrap; }
+  #btnShadow { padding: 0 8px; font-size: 9.5px; margin-left: auto; }
+}

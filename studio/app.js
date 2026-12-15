@@ -1,0 +1,647 @@
+// Studio — phone-first 3D world builder.
+// One finger paints, two fingers move the camera, a button switches the mode.
+
+import { View } from './view.js';
+import { World, TOOLS, SURF, CELL, isItemTool } from './world.js';
+import { ERAS, STYLES, STYLE_LABEL } from './art.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('c');
+const view = new View(canvas);
+const world = new World();
+world.smallIsland();
+
+const state = {
+  style: 'greywater',
+  tool: 'grass',
+  mode: 'paint',            // paint | camera
+  roadSurf: SURF.CEMENT,
+  wallKind: 'wall',
+  wallWidth: 1,             // wall strip width in wall cells (1 to 6)
+  season: 1,                // season brush: 1 autumn, 2 winter, 3 spring, 0 none
+  treeForm: 'round',
+  size: { grass: 3, road: 3, wall: 2, tree: 2, bush: 2, lamp: 1, bench: 1, rock: 2, water: 4, season: 4, build: 2, expand: 4, erase: 3 },
+  era: ERAS[1].id,
+  floors: 2,
+  shadows: true,
+  frameTimes: [],
+  // mode: 'all' = every panel (the default the eye button starts with),
+  // 'tools' = bottom tool row only. The Menu sets the mode; the eye follows it.
+  hide: { on: false, mode: 'all' },
+};
+
+// ---- hide the buttons ----------------------------------------------------
+// The choice is kept on the device, so the app opens the way it was left.
+const HUD_KEY = 'studio.hud.v2';   // v2: the default mode is now 'all'
+const HUD_KEY_OLD = 'studio.hud.v1';
+
+function applyHud() {
+  document.body.classList.toggle('hide-tools', state.hide.on && state.hide.mode === 'tools');
+  document.body.classList.toggle('hide-all', state.hide.on && state.hide.mode === 'all');
+  const eye = $('eye');
+  eye.setAttribute('aria-pressed', String(state.hide.on));
+  eye.title = state.hide.on ? 'Show buttons' : 'Hide buttons';
+  if (state.hide.on && state.hide.mode === 'all') $('sheet').hidden = true;
+}
+
+function saveHud() {
+  try { localStorage.setItem(HUD_KEY, JSON.stringify(state.hide)); } catch (e) { /* private mode */ }
+}
+
+function setHide(on, mode) {
+  if (mode === 'tools' || mode === 'all') state.hide.mode = mode;
+  state.hide.on = !!on;
+  applyHud();
+  saveHud();
+}
+
+function loadHud() {
+  try {
+    // the old key held the old default mode ('tools'): drop it so a phone that
+    // never picked a mode in the Menu starts with everything hidden
+    localStorage.removeItem(HUD_KEY_OLD);
+    const raw = localStorage.getItem(HUD_KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      state.hide.mode = d && d.mode === 'tools' ? 'tools' : 'all';
+      state.hide.on = !!(d && d.on);
+    }
+  } catch (e) { /* saved value is not readable: keep the defaults */ }
+  applyHud();
+}
+
+function brushRadius() { return 0.6 + state.size[state.tool] * 0.55; }
+
+// Item size from the Size control (1 to 8).
+// Trees keep their old range. Rocks go from a small stone (1) to a big boulder (8).
+function itemScale(tool) {
+  if (tool === 'tree') return 0.55 + (state.size.tree - 1) * 0.24;
+  if (tool === 'rock') return 0.45 + (state.size.rock - 1) * 0.29;
+  return 1;
+}
+
+// Gap between placed items, so big items do not grow inside each other.
+function itemGap(tool) {
+  if (tool === 'tree') return Math.max(1.5, itemScale('tree') * 1.1);
+  if (tool === 'rock') return Math.max(1.0, itemScale('rock') * 0.8);
+  return 1.0;
+}
+
+// ---- UI ------------------------------------------------------------------
+function buildToolButtons() {
+  const box = $('tools');
+  box.innerHTML = '';
+  for (const t of TOOLS) {
+    const b = document.createElement('button');
+    b.className = 'tool' + (t.id === state.tool ? ' on' : '');
+    b.dataset.tool = t.id;
+    b.innerHTML = `<span class="ico">${t.ico}</span>${t.label}`;
+    b.addEventListener('click', () => setTool(t.id));
+    box.appendChild(b);
+  }
+}
+
+function setTool(id) {
+  state.tool = id;
+  for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.tool === id);
+  $('roadRow').hidden = id !== 'road';
+  $('buildRow').hidden = id !== 'build';
+  $('wallRow').hidden = id !== 'wall';
+  $('wallWidthRow').hidden = id !== 'wall';
+  $('seasonRow').hidden = id !== 'season';
+  $('treeRow').hidden = id !== 'tree';
+  for (const b of document.querySelectorAll('#treeForm button')) b.classList.toggle('on', b.dataset.form === state.treeForm);
+  $('size').value = state.size[id];
+  $('sizeVal').textContent = state.size[id];
+}
+
+function setStyle(key) {
+  state.style = key;
+  view.setStyle(key);
+  // the rain overlay belongs to the neon night style only
+  document.body.dataset.style = key;
+  for (const b of document.querySelectorAll('#styles button')) b.classList.toggle('on', b.dataset.style === key);
+}
+
+function setMode(m) {
+  state.mode = m;
+  const btn = $('mode');
+  btn.textContent = m === 'paint' ? 'Paint' : 'Camera';
+  btn.classList.toggle('cam', m === 'camera');
+}
+
+function toast(text) {
+  const el = $('msg');
+  el.textContent = text;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => { el.textContent = ''; }, 2600);
+}
+
+function buildEraSelect() {
+  const sel = $('era');
+  sel.innerHTML = '';
+  for (const e of ERAS) {
+    const o = document.createElement('option');
+    o.value = e.id;
+    o.textContent = e.label;
+    sel.appendChild(o);
+  }
+  sel.value = state.era;
+}
+
+// ---- input ---------------------------------------------------------------
+const pointers = new Map();
+let stroke = null;
+let gesture = null;
+let mouseOrbit = null;
+
+function ndc(ev) {
+  const r = canvas.getBoundingClientRect();
+  return [((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1];
+}
+
+function fingerAngle() {
+  const pts = [...pointers.values()];
+  return Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+}
+
+function beginGesture() {
+  const pts = [...pointers.values()];
+  const cx = (pts[0].x + pts[1].x) / 2;
+  const cy = (pts[0].y + pts[1].y) / 2;
+  // A second finger that lands right after the first means the player wants
+  // to move the camera, not paint. Drop the mark the first finger made.
+  if (stroke && stroke.pushed && performance.now() - stroke.t0 < 260) {
+    world.endStroke();
+    world.undo();
+    world.redoStack.length = 0;
+    view.syncCells(world);
+    view.grassDirty = true;
+    view.dirty = true;
+  }
+  gesture = { cx, cy, dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1, angle: fingerAngle(), two: true };
+  stroke = null;
+}
+
+function endStroke() {
+  world.endStroke();
+  stroke = null;
+}
+
+// One undo step per stroke, and remember that this stroke made one.
+function pushOnce(force) {
+  if (force || !stroke || !stroke.pushed) {
+    world.beginStroke();
+    if (stroke) stroke.pushed = true;
+  }
+}
+
+function applyPaint(x, z, first) {
+  const tool = state.tool;
+  const r = brushRadius();
+  if (tool === 'grass') {
+    if (first) pushOnce();
+    world.paintDisc(x, z, r, SURF.GRASS, false);
+    // wildflowers come with the grass
+    for (let i = 0; i < 3; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.random() * r;
+      world.paintDisc(x + Math.cos(a) * d, z + Math.sin(a) * d, 0.3, SURF.FLOWER, false);
+    }
+    view.syncCells(world);
+    view.grassDirty = true;
+  } else if (tool === 'road') {
+    if (first) pushOnce();
+    // a solid item or a wall in the way keeps the road out of its cell
+    if (takenAt(x, z)) { refuse(x, z); return; }
+    const changed = world.paintDisc(x, z, r, state.roadSurf, false, true);
+    if (!changed && first) refuse(x, z);
+    view.syncCells(world);
+    view.grassDirty = true;
+  } else if (tool === 'water') {
+    if (first) pushOnce();
+    world.paintDisc(x, z, r, SURF.WATER, false);
+    view.syncCells(world);
+    view.grassDirty = true;
+  } else if (tool === 'season') {
+    if (first) pushOnce();
+    world.paintSeason(x, z, r, state.season);
+    view.syncCells(world);
+    view.grassDirty = true;
+    view.dirty = true;
+  } else if (tool === 'expand') {
+    if (first) pushOnce();
+    world.paintDisc(x, z, r, SURF.GRASS, true);
+    view.syncCells(world);
+    view.grassDirty = true;
+  } else if (tool === 'erase') {
+    if (first) pushOnce();
+    world.eraseDisc(x, z, r);
+    view.syncCells(world);
+    view.grassDirty = true;
+    view.dirty = true;
+  } else if (tool === 'wall') {
+    if (first) pushOnce();
+    const prev = stroke && stroke.lastX !== undefined ? [stroke.lastX, stroke.lastZ] : [x, z];
+    const changed = world.wallLine(prev[0], prev[1], x, z, state.wallKind, state.wallWidth);
+    if (!changed) refuse(x, z);
+    view.dirty = true;
+  } else if (isItemTool(tool)) {
+    placeItem(x, z, first);
+  }
+}
+
+// ---- taken spots ---------------------------------------------------------
+// A cell is 0.25 units wide. A spot is taken when its cell holds a solid item
+// (bench, lamp, rock, tree, bush or building), or a wall or fence. A building
+// takes every cell inside its walls. The Road and Wall tools also count a cell
+// that already has that same paint as taken: there is nothing new to draw.
+const TAKEN_TEXT = 'Taken — there is something here.';
+let takenLast = { t: -1e9, x: 0, z: 0 };
+let hintTimer = 0;
+
+function takenAt(x, z) {
+  const [cx, cz] = world.tileAt(x, z).toCell(x, z);
+  if (world.wallsAt(x, z)) return true;
+  for (const it of world.items) {
+    if (it.kind === 'build') {
+      if (Math.hypot(it.x - x, it.z - z) < 1.6) return true;
+      continue;
+    }
+    const t = world.tileAt(it.x, it.z);
+    const [ix, iz] = t.toCell(it.x, it.z);
+    if (t === world.tileAt(x, z) && ix === cx && iz === cz) return true;
+  }
+  return false;
+}
+
+// Tell the player, softly: a short message and a ring on the spot. No sound,
+// no shake, nothing to dismiss. The ring fades by itself in about a second.
+function refuse(x, z) {
+  const now = performance.now();
+  if (now - takenLast.t < 500 && Math.hypot(x - takenLast.x, z - takenLast.z) < 1.2) return;
+  takenLast = { t: now, x, z };
+  const el = $('hint');
+  if (el) {
+    el.textContent = TAKEN_TEXT;
+    el.classList.add('on');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => el.classList.remove('on'), 1500);
+  }
+  view.showTaken(x, z);
+}
+
+function placeItem(x, z, first) {
+  if (state.tool === 'build') {
+    for (const it of world.items) {
+      if (it.kind === 'build' && Math.hypot(it.x - x, it.z - z) < 3.4) { refuse(x, z); return; }
+    }
+    if (takenAt(x, z)) { refuse(x, z); return; }
+    if (first) pushOnce();
+    world.addItem('build', x, z, { floors: state.floors, era: state.era });
+    view.dirty = true;
+    return;
+  }
+  const spacing = itemGap(state.tool);
+  for (const it of world.items) {
+    if (it.kind === state.tool && Math.hypot(it.x - x, it.z - z) < spacing) { refuse(x, z); return; }
+  }
+  if (takenAt(x, z)) { refuse(x, z); return; }
+  if (first) pushOnce();
+  const scale = itemScale(state.tool);
+  const form = state.tool === 'tree' ? state.treeForm : '';
+  world.addItem(state.tool, x, z, { rot: Math.random() * Math.PI * 2, scale, form });
+  view.dirty = true;
+}
+
+function onDown(ev) {
+  // Right mouse drag spins the world, like two fingers on a phone.
+  if (ev.pointerType === 'mouse' && ev.button === 2) {
+    canvas.setPointerCapture?.(ev.pointerId);
+    mouseOrbit = { x: ev.clientX, y: ev.clientY };
+    return;
+  }
+  if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+  canvas.setPointerCapture?.(ev.pointerId);
+  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (pointers.size === 2) { beginGesture(); return; }
+  if (pointers.size > 2) return;
+
+  const [nx, ny] = ndc(ev);
+  if (state.mode === 'camera') {
+    gesture = { x: ev.clientX, y: ev.clientY, two: false };
+    return;
+  }
+  const p = view.groundPoint(nx, ny);
+  if (!p) return;
+  if (isItemTool(state.tool)) {
+    placeItem(p[0], p[1], true);
+    stroke = { lastX: p[0], lastZ: p[1], item: true, startX: p[0], startZ: p[1], t0: performance.now() };
+    return;
+  }
+  stroke = { lastX: p[0], lastZ: p[1], startX: p[0], startZ: p[1], t0: performance.now() };
+  // keep the timestamp through the interpolation helper
+  applyPaint(p[0], p[1], true);
+}
+
+function onMove(ev) {
+  if (mouseOrbit) {
+    view.orbit(ev.clientX - mouseOrbit.x, ev.clientY - mouseOrbit.y);
+    mouseOrbit = { x: ev.clientX, y: ev.clientY };
+    return;
+  }
+  const prev = pointers.get(ev.pointerId);
+  if (!prev) return;
+  const dx = ev.clientX - prev.x;
+  const dy = ev.clientY - prev.y;
+  prev.x = ev.clientX; prev.y = ev.clientY;
+  pointers.set(ev.pointerId, prev);
+
+  if (pointers.size >= 2) {
+    if (!gesture) beginGesture();
+    const pts = [...pointers.values()];
+    const cx = (pts[0].x + pts[1].x) / 2;
+    const cy = (pts[0].y + pts[1].y) / 2;
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+    const angle = fingerAngle();
+    if (gesture && gesture.two) {
+      // Turn the two fingers: the world spins with them. Pan and pinch still work.
+      let turn = angle - gesture.angle;
+      if (turn > Math.PI) turn -= Math.PI * 2;
+      if (turn < -Math.PI) turn += Math.PI * 2;
+      view.twist(turn);
+      view.pan(cx - gesture.cx, cy - gesture.cy);
+      view.zoom((gesture.dist - dist) * 0.0035);
+    }
+    gesture = { cx, cy, dist, angle, two: true };
+    return;
+  }
+  if (state.mode === 'camera') {
+    view.orbit(dx, dy);
+    return;
+  }
+  if (!stroke) return;
+  const [nx, ny] = ndc(ev);
+  const p = view.groundPoint(nx, ny);
+  if (!p) return;
+  if (stroke.item) {
+    const d = Math.hypot(p[0] - stroke.lastX, p[1] - stroke.lastZ);
+    const gap = state.tool === 'build' ? 3.6 : state.tool === 'rock' ? Math.max(1.6, itemScale('rock') * 0.9) : 1.6;
+    if (d < gap) return;
+    placeItem(p[0], p[1], true);
+    stroke.lastX = p[0]; stroke.lastZ = p[1];
+    return;
+  }
+  if (state.tool === 'wall') {
+    const changed = world.wallLine(stroke.lastX, stroke.lastZ, p[0], p[1], state.wallKind, state.wallWidth);
+    if (!changed) refuse(p[0], p[1]);
+    view.dirty = true;
+  } else if (state.tool === 'erase') {
+    const steps = Math.max(1, Math.ceil(Math.hypot(p[0] - stroke.lastX, p[1] - stroke.lastZ) / CELL));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      world.eraseDisc(stroke.lastX + (p[0] - stroke.lastX) * t, stroke.lastZ + (p[1] - stroke.lastZ) * t, brushRadius());
+    }
+    view.syncCells(world);
+    view.grassDirty = true;
+    view.dirty = true;
+  } else if (isItemTool(state.tool)) {
+    placeItem(p[0], p[1], true);
+  } else {
+    // interpolate so fast finger drags leave no gaps
+    const steps = Math.max(1, Math.ceil(Math.hypot(p[0] - stroke.lastX, p[1] - stroke.lastZ) / (CELL * 1.2)));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      applyPaint(stroke.lastX + (p[0] - stroke.lastX) * t, stroke.lastZ + (p[1] - stroke.lastZ) * t, false);
+    }
+  }
+  stroke.lastX = p[0];
+  stroke.lastZ = p[1];
+}
+
+function onUp(ev) {
+  if (ev.button === 2) mouseOrbit = null;
+  pointers.delete(ev.pointerId);
+  if (pointers.size < 2) gesture = null;
+  if (pointers.size === 0) endStroke();
+}
+
+canvas.addEventListener('pointerdown', onDown);
+canvas.addEventListener('pointermove', onMove);
+canvas.addEventListener('pointerup', onUp);
+canvas.addEventListener('pointercancel', onUp);
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---- world actions -------------------------------------------------------
+function afterWorldChange() {
+  view.syncCells(world);
+  view.dirty = true;
+  view.grassDirty = true;
+}
+
+function download(name, text, type) {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function savedKey() { return 'studio.world.v1'; }
+
+const actions = {
+  sample() {
+    world.sampleScene();
+    view.syncCells(world);
+    view.dirty = true;
+    view.grassDirty = true;
+    toast('Sample street loaded');
+  },
+  save() {
+    try {
+      localStorage.setItem(savedKey(), JSON.stringify({ w: world.toJSON(), style: state.style }));
+      toast('Saved on this device');
+    } catch (e) { toast('Could not save here'); }
+  },
+  load() {
+    try {
+      const raw = localStorage.getItem(savedKey());
+      if (!raw) { toast('No saved world'); return; }
+      const data = JSON.parse(raw);
+      world.loadJSON(data.w);
+      afterWorldChange();
+      if (data.style && STYLES.includes(data.style)) setStyle(data.style);
+      toast('World loaded');
+    } catch (e) { toast('Could not load the saved world'); }
+  },
+  clear() {
+    world.beginStroke();
+    world.clearAll();
+    world.endStroke();
+    afterWorldChange();
+    toast('World cleared');
+  },
+  hideTools() {
+    $('sheet').hidden = true;
+    setHide(true, 'tools');
+  },
+  hideAll() {
+    $('sheet').hidden = true;
+    setHide(true, 'all');
+  },
+  json() {
+    download('studio-world.json', JSON.stringify(world.toJSON(), null, 1), 'application/json');
+    toast('JSON exported');
+  },
+  obj() {
+    const out = view.exportOBJ(world);
+    download('studio-world.obj', out.text, 'text/plain');
+    toast(`OBJ exported (${out.groundQuads} ground quads)`);
+  },
+};
+
+// ---- wiring --------------------------------------------------------------
+buildToolButtons();
+buildEraSelect();
+setTool('grass');
+setMode('paint');
+
+for (const b of document.querySelectorAll('#styles button')) {
+  b.addEventListener('click', () => setStyle(b.dataset.style));
+}
+for (const b of document.querySelectorAll('#roadSurf button')) {
+  b.addEventListener('click', () => {
+    state.roadSurf = Number(b.dataset.surf);
+    for (const o of document.querySelectorAll('#roadSurf button')) o.classList.toggle('on', o === b);
+  });
+}
+for (const b of document.querySelectorAll('#treeForm button')) {
+  b.addEventListener('click', () => {
+    state.treeForm = b.dataset.form;
+    for (const o of document.querySelectorAll('#treeForm button')) o.classList.toggle('on', o === b);
+  });
+}
+for (const b of document.querySelectorAll('#seasonPick button')) {
+  b.addEventListener('click', () => {
+    state.season = Number(b.dataset.season);
+    for (const o of document.querySelectorAll('#seasonPick button')) o.classList.toggle('on', o === b);
+  });
+}
+for (const b of document.querySelectorAll('#wallKind button')) {
+  b.addEventListener('click', () => {
+    state.wallKind = b.dataset.kind;
+    for (const o of document.querySelectorAll('#wallKind button')) o.classList.toggle('on', o === b);
+  });
+}
+$('size').addEventListener('input', (e) => {
+  state.size[state.tool] = Number(e.target.value);
+  $('sizeVal').textContent = e.target.value;
+});
+$('wallWidth').addEventListener('input', (e) => {
+  state.wallWidth = Number(e.target.value);
+  $('wallWidthVal').textContent = e.target.value;
+});
+$('era').addEventListener('change', (e) => { state.era = e.target.value; });
+$('floorsUp').addEventListener('click', () => {
+  state.floors = Math.min(6, state.floors + 1);
+  $('floorsVal').textContent = state.floors;
+});
+$('floorsDown').addEventListener('click', () => {
+  state.floors = Math.max(1, state.floors - 1);
+  $('floorsVal').textContent = state.floors;
+});
+$('applyEra').addEventListener('click', () => {
+  world.beginStroke();
+  const n = world.applyEra(state.era);
+  world.endStroke();
+  view.dirty = true;
+  toast(n ? `Restyled ${n} buildings` : 'No buildings yet');
+});
+$('mode').addEventListener('click', () => setMode(state.mode === 'paint' ? 'camera' : 'paint'));
+$('undo').addEventListener('click', () => {
+  if (world.undo()) afterWorldChange();
+});
+$('redo').addEventListener('click', () => {
+  if (world.redo()) afterWorldChange();
+});
+$('btnShadow').addEventListener('click', () => {
+  state.shadows = view.toggleShadows();
+  $('btnShadow').setAttribute('aria-pressed', String(state.shadows));
+});
+$('menuBtn').addEventListener('click', () => { $('sheet').hidden = false; });
+$('eye').addEventListener('click', () => { setHide(!state.hide.on, state.hide.mode); });
+$('sheet').addEventListener('click', (e) => {
+  const act = e.target.dataset && e.target.dataset.act;
+  if (act) {
+    if (act === 'close') $('sheet').hidden = true;
+    else actions[act]();
+  } else if (e.target.id === 'sheet') {
+    $('sheet').hidden = true;
+  }
+});
+
+window.addEventListener('resize', () => view.resize());
+window.addEventListener('orientationchange', () => setTimeout(() => view.resize(), 120));
+
+// ---- loop ----------------------------------------------------------------
+let last = performance.now();
+let hudTimer = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  view.render(world, dt);
+  state.frameTimes.push(now);
+  if (state.frameTimes.length > 240) state.frameTimes.shift();
+  hudTimer += dt;
+  if (hudTimer > 0.5) {
+    hudTimer = 0;
+    const s = view.stats || { calls: 0, tris: 0, tufts: 0 };
+    const ms = medianFrameMs();
+    const [tx, tz] = world.tileOf(view.target.x, view.target.z);
+    $('stat').textContent = `tile ${tx},${tz} · ${ms.toFixed(1)} ms · ${s.tris} tris · ${s.tufts} tufts`;
+  }
+  requestAnimationFrame(frame);
+}
+
+function medianFrameMs() {
+  const t = state.frameTimes;
+  if (t.length < 4) return 16.7;
+  const d = [];
+  for (let i = 1; i < t.length; i++) d.push(t[i] - t[i - 1]);
+  d.sort((a, b) => a - b);
+  return d[Math.floor(d.length / 2)];
+}
+
+loadHud();
+view.syncCells(world);
+view.dirty = true;
+requestAnimationFrame(frame);
+
+// Test hook. The page works without it; the browser check uses it.
+window.studio = {
+  view, world, state,
+  setStyle, setTool, setMode,
+  load: (data) => { world.loadJSON(data); afterWorldChange(); },
+  loadSample: () => actions.sample(),
+  exportOBJ: () => view.exportOBJ(world).text,
+  exportJSON: () => JSON.stringify(world.toJSON()),
+  applyEra: (id) => { world.beginStroke(); world.applyEra(id); world.endStroke(); view.dirty = true; },
+  stats() {
+    const s = view.stats || {};
+    return { ms: medianFrameMs(), calls: s.calls, tris: s.tris, tufts: s.tufts, flowers: s.flowers, labels: STYLE_LABEL };
+  },
+  setTarget(x, z) { view.target.set(x, 0, z); view.clampTarget(); view.grassDirty = true; },
+  setNear: (v) => { view.nearTrees = v; view.dirty = true; },
+  setHide,
+  hud: () => ({ ...state.hide, bodyClasses: [...document.body.classList] }),
+  setDist(d) { view.dist = d; },
+  resize: () => view.resize(),
+  tileId: () => world.tileOf(view.target.x, view.target.z),
+  setLoadRadius: (r) => { view.loadRadius = r; view.dirty = true; },
+  tileKeys: () => [...world.tiles.keys()],
+  loadedKeys: () => [...view.tileViews.keys()],
+};
