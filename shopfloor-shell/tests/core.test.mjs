@@ -140,8 +140,9 @@ test('missing numbers fail clearly; start and main page need none', () => {
 const T0 = new Date('2026-12-15T20:00:00Z').getTime();
 const MIN = 60 * 1000;
 
-test('countdown runs from 50:00, warns at 5:00 left, and alarms at 00:00', () => {
+test('countdown runs from 50:00, warns at 2:00 left, and alarms at 00:00', () => {
   let state = createTimerState();
+  assert.equal(state.warningSec, 2 * 60);
   let view = getTimerView(state, T0);
   assert.equal(view.phase, 'idle');
   assert.equal(view.displaySec, 50 * 60);
@@ -153,18 +154,18 @@ test('countdown runs from 50:00, warns at 5:00 left, and alarms at 00:00', () =>
   assert.equal(formatClock(view.displaySec), '50:00');
 
   // One second short of the warning window: still normal running.
-  state = advanceTimer(state, T0 + 45 * MIN - 1000);
-  view = getTimerView(state, T0 + 45 * MIN - 1000);
+  state = advanceTimer(state, T0 + 48 * MIN - 1000);
+  view = getTimerView(state, T0 + 48 * MIN - 1000);
   assert.equal(view.phase, 'running');
-  assert.equal(view.displaySec, 5 * 60 + 1);
+  assert.equal(view.displaySec, 2 * 60 + 1);
   assert.equal(state.warningFired, false);
 
-  // Exactly 45 minutes elapsed: 5:00 left, warning starts.
-  state = advanceTimer(state, T0 + 45 * MIN);
-  view = getTimerView(state, T0 + 45 * MIN);
+  // Exactly 48 minutes elapsed: 2:00 left, warning starts.
+  state = advanceTimer(state, T0 + 48 * MIN);
+  view = getTimerView(state, T0 + 48 * MIN);
   assert.equal(view.phase, 'warning');
-  assert.equal(view.remainingSec, 5 * 60);
-  assert.equal(formatClock(view.displaySec), '05:00');
+  assert.equal(view.remainingSec, 2 * 60);
+  assert.equal(formatClock(view.displaySec), '02:00');
   assert.equal(state.warningFired, true);
 
   // Still in the warning window one second before time is up.
@@ -209,12 +210,12 @@ test('pause holds the remaining time; start resumes from there', () => {
 
 test('dismissing the warning hides the banner but the alarm still fires', () => {
   let state = startTimer(createTimerState(), T0);
-  state = advanceTimer(state, T0 + 46 * MIN);
-  assert.equal(getTimerView(state, T0 + 46 * MIN).phase, 'warning');
-  state = dismissWarning(state, T0 + 46 * MIN + 10_000);
-  const view = getTimerView(state, T0 + 46 * MIN + 10_000);
+  state = advanceTimer(state, T0 + 49 * MIN);
+  assert.equal(getTimerView(state, T0 + 49 * MIN).phase, 'warning');
+  state = dismissWarning(state, T0 + 49 * MIN + 10_000);
+  const view = getTimerView(state, T0 + 49 * MIN + 10_000);
   assert.equal(view.phase, 'warning-dismissed');
-  assert.equal(formatClock(view.displaySec), '03:50');
+  assert.equal(formatClock(view.displaySec), '00:50');
   assert.equal(state.warningDismissed, true);
 
   state = advanceTimer(state, T0 + 50 * MIN);
@@ -231,11 +232,11 @@ test('reload restores a running timer, a warning, and an alarm from wall-clock t
   assert.equal(view.phase, 'running');
   assert.equal(formatClock(view.displaySec), '40:00');
 
-  // Reload after 47 minutes: warning is still active, 3:00 left.
-  restored = restoreTimer(serializeTimer(started), T0 + 47 * MIN);
-  view = getTimerView(restored, T0 + 47 * MIN);
+  // Reload after 49 minutes: warning is still active, 1:00 left.
+  restored = restoreTimer(serializeTimer(started), T0 + 49 * MIN);
+  view = getTimerView(restored, T0 + 49 * MIN);
   assert.equal(view.phase, 'warning');
-  assert.equal(formatClock(view.displaySec), '03:00');
+  assert.equal(formatClock(view.displaySec), '01:00');
   assert.equal(restored.warningFired, true);
 
   // Reload after 50 minutes: it comes back in alarm, not stuck at running.
@@ -246,10 +247,10 @@ test('reload restores a running timer, a warning, and an alarm from wall-clock t
   assert.equal(formatClock(view.displaySec), '00:00');
 
   // A dismissed warning stays dismissed after reload.
-  let warned = advanceTimer(started, T0 + 46 * MIN);
-  warned = dismissWarning(warned, T0 + 46 * MIN);
-  restored = restoreTimer(serializeTimer(warned), T0 + 47 * MIN);
-  assert.equal(getTimerView(restored, T0 + 47 * MIN).phase, 'warning-dismissed');
+  let warned = advanceTimer(started, T0 + 49 * MIN);
+  warned = dismissWarning(warned, T0 + 49 * MIN);
+  restored = restoreTimer(serializeTimer(warned), T0 + 49 * MIN + 10_000);
+  assert.equal(getTimerView(restored, T0 + 49 * MIN + 10_000).phase, 'warning-dismissed');
 
   // Reload during a late alarm stays in alarm.
   restored = restoreTimer(serializeTimer(restored), T0 + 70 * MIN);
@@ -331,7 +332,7 @@ test('bad saved data and malformed fields fall back safely', () => {
   );
   assert.equal(badValues.status, 'running');
   assert.equal(badValues.durationSec, 60);
-  assert.equal(badValues.warningSec, 300);
+  assert.equal(badValues.warningSec, 120);
   assert.equal(badValues.elapsedBeforeMs, 0);
   assert.equal(badValues.mode, 'down');
 

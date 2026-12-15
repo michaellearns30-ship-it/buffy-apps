@@ -16,8 +16,8 @@ A small, dark, phone-first shortcut pad and SRT timer for Mike's JB Hunt ShopFlo
 3. Type the work order number, for example `87837482`. It is remembered for next time.
 4. For Add Part, also type the parent WO, for example `88013290`. It is remembered too.
 5. Tap an action button. It opens the matching ShopFloor link in a new tab. The link is built at the moment you tap, using the tablet clock in Central time.
-6. For the SRT timer: set SRT minutes (default 50) and the warning (default 5 minutes left), then tap **Start**. Keep this tab open when you switch to ShopFloor tabs.
-7. At 5 minutes left, the warning banner, one beep, and one vibration run. Tap **OK** to dismiss the warning banner; the countdown stays amber and the time-up alarm still comes.
+6. For the SRT timer: set SRT minutes (default 50) and the warning (default 2 minutes left), then tap **Start**. Keep this tab open when you switch to ShopFloor tabs.
+7. At 2 minutes left, the amber warning banner flashes, and one beep and one vibration run. Tap **OK** to dismiss the warning banner; the countdown stays amber and the time-up alarm still comes.
 8. At time up, the red banner flashes. The alarm sound loops and vibration repeats until you tap **STOP ALARM**, **Pause**, or **Stop**. **Pause** freezes the timer at 00:00; **Resume** alarms again. **Stop** resets it to a fresh timer.
 9. After the first load, the page opens offline to show and run the timer. The ShopFloor buttons still need network and your login.
 
@@ -57,14 +57,15 @@ The Node tests compare the generated links with Mike's real example strings:
 - Central time format with single-digit day and hour, for example `Mon Jan 5 2026 8:05:03 GMT-0600 (Central Standard Time)`.
 - Central Daylight Time (`GMT-0500`, `Central Daylight Time`).
 - Spaces encoded as `%20`, no raw spaces, comments encoded, empty comment handled.
-- Timer warning at 5:00 left, alarm at 00:00, count-up mode, pause/resume/stop, dismissed warning, reload during running/warning/alarm, bad saved data, clamping, and no ticks while hidden.
+- Timer default warning at 2:00 left, custom warning settings, alarm at 00:00, count-up mode, pause/resume/stop, dismissed warning, reload during running/warning/alarm, bad saved data, clamping, and no ticks while hidden.
 
 The Chromium tests cover:
 
 - Each of the 8 buttons opens a new tab with the expected URL, built at tap time. They use intercepted fake ShopFloor pages.
-- A fake clock run of 50 minutes: warning at 05:00 left, repeated alarm vibration, reload while running, while warning, and while alarm; STOP ALARM stops it.
+- A fake clock run of 50 minutes: warning at 02:00 left with one vibration, repeated alarm vibration, reload while running, while warning, and while alarm; STOP ALARM stops it.
 - Pause, Resume, Stop, count-up, settings, and missing work order errors.
 - A real offline reload: after the first online load, the service worker serves the page; the timer still runs offline.
+- Screenshots at 1280 × 800 and 800 × 1280.
 
 ## Files
 
