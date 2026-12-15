@@ -3,7 +3,8 @@
 
 import * as THREE from './vendor/three.module.js';
 import { ART, styleColour, hexToRgb01 } from './art.js';
-import { Mesh, addBuilding, addTree, addBush, addRock, addLamp, addBench, addWallSegment, addSnow, fenceLayout, addFencePost, addFencePanel, TREE_FORMS, TREE_SIZE } from './shapes.js';
+import { Mesh, addBuilding, addTree, addBush, addRock, addLamp, addBench, addWallSegment, addBridge, addSnow, fenceLayout, addFencePost, addFencePanel, TREE_FORMS, TREE_SIZE } from './shapes.js';
+import { bridgeLayout } from './bridge.js';
 import { addCar, addPlatform, addTrack } from './chicago.js';
 import { N, WORLD, CELL, HALF, SURF, eraOf } from './world.js';
 import { BAKE_SIZE, decodeBake } from './light.js';
@@ -777,11 +778,15 @@ float cNoise(vec2 p) {
       else if (it.kind === 'track') addTrack(m, it, style);
     }
     // Walls: a band of wall cells across the wall is one strip. The first cell
-    // of the band draws it. A strip two or more cells wide over water or road
-    // is a bridge: a deck, two low side walls and a pier or two, open below.
+    // of the band draws it. Cells that belong to a bridge are left out here;
+    // the bridge is drawn once, by the tile that owns its first cell, so a
+    // span that crosses a tile edge still joins up.
     const W = tile.walls;
+    const bridge = bridgeLayout(tile.world, tile);
+    const isBridgeCell = (cx, cz) => bridge.cells.has((tile.tx * N + cx) + ',' + (tile.tz * N + cz));
     const sameWall = (cx, cz, w) => {
       if (cx < 0 || cz < 0 || cx >= N || cz >= N) return false;
+      if (isBridgeCell(cx, cz)) return false;
       const o = W.get(cz * N + cx);
       return !!o && o.kind === w.kind && o.axis === w.axis;
     };
@@ -791,33 +796,18 @@ float cNoise(vec2 p) {
       while (sameWall(w.axis === 0 ? cx : cx + hi + 1, w.axis === 0 ? cz + hi + 1 : cz, w)) hi++;
       return [lo, hi];
     };
-    const openGround = (s) => s === SURF.WATER || s === SURF.CEMENT || s === SURF.SIDEWALK || s === SURF.DIRT;
-    const isBridge = (cx, cz, w) => {
-      if (w.kind !== 'wall' || cx < 0 || cz < 0 || cx >= N || cz >= N) return false;
-      const o = W.get(cz * N + cx);
-      if (!o || o.kind !== w.kind || o.axis !== w.axis) return false;
-      const [lo, hi] = runOf(cx, cz, o);
-      const wc = hi - lo + 1;
-      if (wc < 2) return false;
-      const mid = -lo + Math.floor((wc - 1) / 2);
-      return openGround(o.axis === 0 ? tile.cell(cx, cz + mid) : tile.cell(cx + mid, cz));
-    };
     for (const [key, w] of W) {
       if (w.kind === 'fence') continue; // fences are built below, run by run
       const cx = key % N, cz = Math.floor(key / N);
+      if (isBridgeCell(cx, cz)) continue;
       const [x, z] = tile.cellCenter(cx, cz);
       const [lo, hi] = runOf(cx, cz, w);
       if (lo > 0) continue;
       const wc = hi + 1;
-      const bridge = isBridge(cx, cz, w);
-      let pier = false;
-      if (bridge) {
-        const a = w.axis === 0 ? cx : cz;
-        const pb = w.axis === 0 ? isBridge(cx - 1, cz, w) : isBridge(cx, cz - 1, w);
-        const nb = w.axis === 0 ? isBridge(cx + 1, cz, w) : isBridge(cx, cz + 1, w);
-        pier = !pb || !nb || a % 8 === 0;
-      }
-      addWallSegment(m, x - CELL / 2, z - CELL / 2, w.axis, w.kind, style, wc, bridge, pier);
+      addWallSegment(m, x - CELL / 2, z - CELL / 2, w.axis, w.kind, style, wc, false, false);
+    }
+    for (const b of bridge.bridges) {
+      if (b.owner === tile.tx + ',' + tile.tz) addBridge(m, b.cells, style);
     }
     // Fences: a post at every fence cell and a panel between the cells of
     // each run, so panels follow the drawn line and meet at each post. The
