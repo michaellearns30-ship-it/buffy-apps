@@ -192,6 +192,7 @@ function endStroke() {
 function pushOnce(force) {
   if (force || !stroke || !stroke.pushed) {
     world.beginStroke();
+    workTouched = true;
     if (stroke) stroke.pushed = true;
   }
 }
@@ -453,9 +454,60 @@ function download(name, text, type) {
 
 function savedKey() { return 'studio.world.v1'; }
 
+// A map has work in it once the player has painted, placed something, loaded a
+// map or loaded a saved world. The untouched starting island does not count, so
+// the first tap on Beverly loads without a question.
+let workTouched = false;
+function hasWork() { return workTouched; }
+
+function hideBeverlyAsk() {
+  const el = $('beverlyAsk');
+  if (el) el.hidden = true;
+}
+
+// Beverly: the first area of Greywater, saved as studio/maps/beverly.json in
+// the same save format the Export JSON button writes.
+async function loadBeverly() {
+  try {
+    const res = await fetch('./maps/beverly.json');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    world.loadJSON(data);
+    workTouched = true;
+    if (state.style !== 'greywater') setStyle('greywater');
+    afterWorldChange();
+    // open at the south end of the main street, looking north
+    view.target.set(32, 0, 78);
+    view.theta = 0;
+    view.phi = 0.9;
+    view.dist = 17;
+    view.clampTarget();
+    view.grassDirty = true;
+    view.farDirty = true;
+    hideBeverlyAsk();
+    $('sheet').hidden = true;
+    toast('Beverly loaded');
+  } catch (e) {
+    hideBeverlyAsk();
+    toast('Could not load Beverly');
+  }
+}
+
 const actions = {
+  beverly() {
+    if (hasWork()) { $('beverlyAsk').hidden = false; return; }
+    loadBeverly();
+  },
+  beverlyGo() {
+    hideBeverlyAsk();
+    loadBeverly();
+  },
+  beverlyNo() {
+    hideBeverlyAsk();
+  },
   sample() {
     world.sampleScene();
+    workTouched = true;
     view.syncCells(world);
     view.dirty = true;
     view.grassDirty = true;
@@ -473,6 +525,7 @@ const actions = {
       if (!raw) { toast('No saved world'); return; }
       const data = JSON.parse(raw);
       world.loadJSON(data.w);
+      workTouched = true;
       afterWorldChange();
       if (data.style && STYLES.includes(data.style)) setStyle(data.style);
       toast('World loaded');
@@ -482,6 +535,7 @@ const actions = {
     world.beginStroke();
     world.clearAll();
     world.endStroke();
+    workTouched = false;
     afterWorldChange();
     toast('World cleared');
   },
@@ -558,6 +612,7 @@ $('applyEra').addEventListener('click', () => {
   world.beginStroke();
   const n = world.applyEra(state.era);
   world.endStroke();
+  if (n) workTouched = true;
   view.dirty = true;
   toast(n ? `Restyled ${n} buildings` : 'No buildings yet');
 });
@@ -572,15 +627,17 @@ $('btnShadow').addEventListener('click', () => {
   state.shadows = view.toggleShadows();
   $('btnShadow').setAttribute('aria-pressed', String(state.shadows));
 });
-$('menuBtn').addEventListener('click', () => { $('sheet').hidden = false; });
+$('menuBtn').addEventListener('click', () => { hideBeverlyAsk(); $('sheet').hidden = false; });
 $('eye').addEventListener('click', () => { setHide(!state.hide.on, state.hide.mode); });
 $('sheet').addEventListener('click', (e) => {
   const act = e.target.dataset && e.target.dataset.act;
   if (act) {
+    if (act !== 'beverly' && act !== 'beverlyGo') hideBeverlyAsk();
     if (act === 'close') $('sheet').hidden = true;
     else actions[act]();
   } else if (e.target.id === 'sheet') {
     $('sheet').hidden = true;
+    hideBeverlyAsk();
   }
 });
 
@@ -627,6 +684,8 @@ window.studio = {
   setStyle, setTool, setMode,
   load: (data) => { world.loadJSON(data); afterWorldChange(); },
   loadSample: () => actions.sample(),
+  loadBeverly: () => loadBeverly(),
+  hasWork: () => hasWork(),
   exportOBJ: () => view.exportOBJ(world).text,
   exportJSON: () => JSON.stringify(world.toJSON()),
   applyEra: (id) => { world.beginStroke(); world.applyEra(id); world.endStroke(); view.dirty = true; },

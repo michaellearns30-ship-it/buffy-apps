@@ -97,6 +97,13 @@ select {
 }
 .sheet-in button.dim { opacity: .7; }
 
+/* Beverly replace question, shown in the sheet when the current map has work */
+.ask { border: 1px solid rgba(255,214,150,.5); background: rgba(255,214,150,.1); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.ask[hidden] { display: none; }
+.ask p { margin: 0; font-size: 13px; color: #ffe2b4; }
+.askRow { display: flex; gap: 8px; }
+.askRow button { flex: 1; }
+
 /* eye button: always on screen, in the top right corner, at least 44 x 44 */
 #eye {
   position: fixed; top: max(8px, env(safe-area-inset-top)); right: 8px; width: 44px; height: 44px;
