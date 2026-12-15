@@ -19,7 +19,14 @@
   .card{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; margin:0 0 12px}
   .card h2{font-size:15px; margin:0 0 8px; font-weight:600}
   .card p{margin:0 0 10px; color:var(--dim); font-size:13px}
-  #pad{position:relative; height:190px; border-radius:12px; background:#26262b;
+  a.app{display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:14px; border-radius:12px; background:#26262b; color:var(--ink);
+    text-decoration:none; border:1px solid var(--line); margin-bottom:10px}
+  a.app:active{transform:scale(.99)}
+  a.app b{font-size:17px; font-weight:600; display:block}
+  a.app small{display:block; color:var(--dim); font-weight:400; font-size:13px; margin-top:3px}
+  a.app .go{color:var(--accent); font-size:14px; font-weight:600}
+  #pad{position:relative; height:150px; border-radius:12px; background:#26262b;
     border:1px dashed var(--line); touch-action:none; overflow:hidden; user-select:none}
   #pad .hint{position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
     color:var(--dim); font-size:14px; pointer-events:none}
@@ -36,21 +43,25 @@
 </head>
 <body>
   <h1>Buffy apps</h1>
-  <p class="sub">Open this file and tap Play to preview.</p>
+  <p class="sub">Open a file and tap Play to preview.</p>
 
   <div class="card">
-    <h2>Does the preview work?</h2>
+    <h2>Apps</h2>
+    <a class="app" href="studio/index.html">
+      <span><b>Glade Studio</b><small>build a town in 3D, seven art styles</small></span>
+      <span class="go">open</span>
+    </a>
+    <p>If a button does nothing, open the app's own folder in Files and press the green play on its index.html.</p>
+  </div>
+
+  <div class="card">
+    <h2>Touch test</h2>
     <p>Drag a finger in the box. Then tap the button.</p>
     <div id="pad"><div class="hint">drag here</div><div id="dot"></div></div>
     <div class="row">
       <button class="tap" id="tapbtn">Tap me</button>
       <div id="read">taps: <b id="n">0</b> &nbsp; last: <b id="xy">-</b></div>
     </div>
-  </div>
-
-  <div class="card">
-    <h2>Apps in this folder</h2>
-    <p id="apps-note">No apps in the folder yet. They come next.</p>
   </div>
 
 <script>
