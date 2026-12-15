@@ -133,7 +133,7 @@ test('tapping each action opens a new tab with the real link string built at tap
   }
 });
 
-test('fast clock: running timer, warning at 5:00 left, alarm repeats, reload keeps state', async () => {
+test('fast clock: running timer, warning at 2:00 left, alarm repeats, reload keeps state', async () => {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
     serviceWorkers: 'block',
@@ -147,6 +147,7 @@ test('fast clock: running timer, warning at 5:00 left, alarm repeats, reload kee
 
     assert.equal(await page.locator('#timerReadout').textContent(), '50:00');
     assert.equal(await page.locator('#timerFace').getAttribute('data-phase'), 'idle');
+    assert.equal(await page.locator('#warningMinutes').inputValue(), '2');
 
     await page.locator('#workOrder').fill(WO);
     await page.locator('#parentWorkOrder').fill(PARENT_WO);
@@ -165,28 +166,28 @@ test('fast clock: running timer, warning at 5:00 left, alarm repeats, reload kee
     assert.equal(await page.locator('#workOrder').inputValue(), WO);
     assert.equal(await page.locator('#parentWorkOrder').inputValue(), PARENT_WO);
     assert.equal(await page.locator('#srtMinutes').inputValue(), '50');
-    assert.equal(await page.locator('#warningMinutes').inputValue(), '5');
+    assert.equal(await page.locator('#warningMinutes').inputValue(), '2');
     assert.equal(await page.locator('#timerFace').getAttribute('data-phase'), 'running');
     assert.equal(await page.locator('#timerReadout').textContent(), '40:00');
     assert.equal(await page.locator('#startBtn').isDisabled(), true);
     assert.equal(await page.locator('#pauseBtn').isEnabled(), true);
 
-    // 35 more minutes: exactly 5:00 left. Warning banner, beep, and vibration run once.
-    await page.clock.fastForward(35 * MIN);
+    // 38 more minutes: exactly 2:00 left. Warning banner, beep, and vibration run once.
+    await page.clock.fastForward(38 * MIN);
     assert.equal(await page.locator('#timerFace').getAttribute('data-phase'), 'warning');
-    assert.equal(await page.locator('#timerReadout').textContent(), '05:00');
+    assert.equal(await page.locator('#timerReadout').textContent(), '02:00');
     assert.equal(await page.locator('#alertBanner').isVisible(), true);
     assert.equal(await page.locator('#alertBanner').getAttribute('data-alert'), 'warning');
-    assert.equal(await page.locator('#alertTitle').textContent(), '05:00 left');
+    assert.equal(await page.locator('#alertTitle').textContent(), '02:00 left');
     assert.equal(await page.locator('#alertBtn').textContent(), 'OK');
     const warningVibrations = await vibrateCalls(page);
     assert.ok(warningVibrations.includes(WARNING_PATTERN), 'warning should vibrate once');
     assert.equal(warningVibrations.filter((item) => item === WARNING_PATTERN).length, 1);
 
-    // Reload during the warning: banner and 05:00 come back, without a second warning buzz.
+    // Reload during the warning: banner and 02:00 come back, without a second warning buzz.
     await page.reload({ waitUntil: 'load' });
     assert.equal(await page.locator('#timerFace').getAttribute('data-phase'), 'warning');
-    assert.equal(await page.locator('#timerReadout').textContent(), '05:00');
+    assert.equal(await page.locator('#timerReadout').textContent(), '02:00');
     assert.equal(await page.locator('#alertBanner').isVisible(), true);
     assert.equal(await vibrateCalls(page).then((calls) => calls.includes(WARNING_PATTERN)), false);
 
@@ -194,10 +195,10 @@ test('fast clock: running timer, warning at 5:00 left, alarm repeats, reload kee
     await page.locator('#alertBtn').click();
     assert.equal(await page.locator('#alertBanner').isHidden(), true);
     assert.equal(await page.locator('#timerFace').getAttribute('data-phase'), 'warning-dismissed');
-    assert.equal(await page.locator('#timerReadout').textContent(), '05:00');
+    assert.equal(await page.locator('#timerReadout').textContent(), '02:00');
 
-    // 5 more minutes: alarm at 00:00. It must keep buzzing every 2.5 seconds.
-    await page.clock.fastForward(5 * MIN);
+    // 2 more minutes: alarm at 00:00. It must keep buzzing every 2.5 seconds.
+    await page.clock.fastForward(2 * MIN);
     assert.equal(await page.locator('#timerFace').getAttribute('data-phase'), 'alarm');
     assert.equal(await page.locator('#timerReadout').textContent(), '00:00');
     assert.equal(await page.locator('#alertBanner').isVisible(), true);
