@@ -139,9 +139,9 @@ export class Player {
     this.loaded = true;
   }
 
-  // Put the body on the ground at (x, z), facing yaw. The map is not touched.
-  place(x, z, yaw) {
-    this.pos.set(x, 0, z);
+  // Put the body on the ground at (x, z, y), facing yaw. The map is not touched.
+  place(x, z, yaw, y = 0) {
+    this.pos.set(x, y || 0, z);
     this.yaw = yaw;
     this.speed = 0;
     this.running = false;
@@ -189,13 +189,26 @@ export class Player {
       while (d > Math.PI) d -= Math.PI * 2;
       while (d < -Math.PI) d += Math.PI * 2;
       this.yaw += d * Math.min(1, dt * TURN_RATE);
-      this.pos.x += dx * speed * dt;
-      this.pos.z += dz * speed * dt;
+      const nx = this.pos.x + dx * speed * dt;
+      const nz = this.pos.z + dz * speed * dt;
+      if (opts.blocked) {
+        // rails stop a side step; the other axis can still slide along them
+        if (!opts.blocked(this.pos.x, this.pos.z, nx, this.pos.z)) this.pos.x = nx;
+        if (!opts.blocked(this.pos.x, this.pos.z, this.pos.x, nz)) this.pos.z = nz;
+      } else {
+        this.pos.x = nx;
+        this.pos.z = nz;
+      }
     }
     this.speed = speed;
     this.running = running;
     this.runBlend = speed > 0.02 ? clamp01((speed - WALK_SPEED) / (RUN_SPEED - WALK_SPEED)) : 0;
-    this.pos.y = 0; // the ground is flat this pass
+    // Bridge deck and bank landings lift the feet. Ease toward the height so
+    // the step up and down is smooth; everywhere else the ground is 0.
+    const ground = opts.groundAt ? opts.groundAt(this.pos.x, this.pos.z) : 0;
+    const rate = ground > this.pos.y ? 16 : 13;
+    this.pos.y += (ground - this.pos.y) * (1 - Math.exp(-dt * rate));
+    if (Math.abs(ground - this.pos.y) < 0.002) this.pos.y = ground;
     this.group.position.copy(this.pos);
     this.group.rotation.y = this.yaw;
     if (this.kind === 'glb') this._animateGlb(dt, speed);

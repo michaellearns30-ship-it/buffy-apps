@@ -1508,6 +1508,7 @@ void main() {
       // wc.el is the look angle: + looks down, - looks up.
       const wc = this.walkCam;
       const px = this.target.x, pz = this.target.z;
+      const py = this.follow.pos ? this.follow.pos.y : 0;
       const fx = Math.sin(wc.yaw), fz = Math.cos(wc.yaw);
       const rx = -fz, rz = fx;
       // the camera body stays above the ground; the look angle can go further
@@ -1516,9 +1517,9 @@ void main() {
       const hor = wc.dist * Math.cos(elPos);
       let cx = px - fx * hor + rx * wc.shoulder;
       let cz = pz - fz * hor + rz * wc.shoulder;
-      let cy = wc.eyeY + wc.dist * Math.sin(elPos);
-      // never under the ground
-      if (cy < wc.minY) cy = wc.minY;
+      let cy = py + wc.eyeY + wc.dist * Math.sin(elPos);
+      // never under the ground or deck the player stands on
+      if (cy < py + wc.minY) cy = py + wc.minY;
       // never inside the body column
       const bx = cx - px, bz = cz - pz;
       const bd = Math.hypot(bx, bz);

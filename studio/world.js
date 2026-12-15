@@ -481,6 +481,7 @@ export class World {
     this.undoStack = [];
     this.redoStack = [];
     this.pending = null;
+    this.bridgeEpoch = 0;         // bump on an edit to drop cached bridge layouts
   }
 
   key(tx, tz) { return tx + ',' + tz; }
@@ -538,6 +539,7 @@ export class World {
   // puts back the tile as it was, not as it was after the first brush mark
   mark(tile, snap) {
     tile.dirty = true;
+    this.bridgeEpoch = (this.bridgeEpoch || 0) + 1;
     // an edit can change the shadow or light on this tile and its neighbours
     if (this.onEdit) this.onEdit(tile);
     if (!this.pending) return;
@@ -682,6 +684,7 @@ export class World {
     this.tiles.clear();
     this.undoStack.length = 0;
     this.redoStack.length = 0;
+    this.bridgeEpoch = (this.bridgeEpoch || 0) + 1;
     const t = new Tile(this, 0, 0);
     this.tiles.set(t.key, t);
   }
@@ -711,6 +714,7 @@ export class World {
     this.tiles.clear();
     this.undoStack.length = 0;
     this.redoStack.length = 0;
+    this.bridgeEpoch = (this.bridgeEpoch || 0) + 1;
     if (Array.isArray(data.tiles)) {
       for (const td of data.tiles) {
         const t = new Tile(this, td.tx | 0, td.tz | 0);

@@ -6,6 +6,7 @@ import { World, TOOLS, SURF, CELL, isItemTool } from './world.js';
 import { ERAS, STYLES, STYLE_LABEL } from './art.js';
 import { Player } from './player.js';
 import { BAKE_SIZE, BAKE_VERSION, bakeSources, bakeTilePixels, encodeBake } from './light.js';
+import { bridgeGround, bridgeBlocked } from './bridge.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -13,6 +14,8 @@ const view = new View(canvas);
 const world = new World();
 world.smallIsland();
 const player = new Player(view);
+const walkGroundAt = (x, z) => bridgeGround(world, x, z);
+const walkBlocked = (x0, z0, x1, z1) => bridgeBlocked(world, x0, z0, x1, z1);
 
 const state = {
   style: 'greywater',
@@ -501,7 +504,7 @@ function setWalk(on) {
     savedCam = { x: view.target.x, z: view.target.z, theta: view.theta, phi: view.phi, dist: view.dist };
     const px = savedCam.x, pz = savedCam.z;
     const dir = view.theta + Math.PI; // the way the build camera looks
-    player.place(px, pz, dir);
+    player.place(px, pz, dir, bridgeGround(world, px, pz));
     view.walkCam.yaw = dir;
     view.walkCam.el = 0.26;
     view.follow = player;
@@ -1027,8 +1030,10 @@ function frame(now) {
     if (keys.has('l')) kx -= 1;
     if (keys.has('f')) ky += 1;
     if (keys.has('b')) ky -= 1;
-    player.update(dt, { stick: stickVec, keys: { x: kx, y: ky } }, view.walkCam.yaw, { runLock: runLocked, keyRun: keys.has('run') });
-    view.target.set(player.pos.x, 0, player.pos.z);
+    player.update(dt, { stick: stickVec, keys: { x: kx, y: ky } }, view.walkCam.yaw, {
+      runLock: runLocked, keyRun: keys.has('run'), groundAt: walkGroundAt, blocked: walkBlocked,
+    });
+    view.target.set(player.pos.x, player.pos.y, player.pos.z);
   }
   view.render(world, dt);
   state.frameTimes.push(now);

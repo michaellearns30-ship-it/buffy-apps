@@ -11,6 +11,11 @@ const K = (gx, gz) => gx + ',' + gz;
 const wx = (gx) => (gx + 0.5) * CELL - HALF;
 const wz = (gz) => (gz + 0.5) * CELL - HALF;
 
+// The deck top in shapes.js. Walk mode reads this height from the same cells.
+export const BRIDGE_TOP = 0.46;
+const OVER = 0.125;
+const RAIL_PAD = 0.045;
+
 function openGround(s) {
   return s === SURF.WATER || s === SURF.CEMENT || s === SURF.SIDEWALK || s === SURF.DIRT;
 }
@@ -49,8 +54,18 @@ function crossWidth(all, c) {
 }
 
 // Work out every bridge in the 3 by 3 tiles around `tile`.
-// Returns { cells: Set of "gx,gz", bridges: [{ owner, cells }] }.
+// Returns { cells, bridges, landings, rails }. The layout is cached on the
+// tile until a wall edit bumps world.bridgeEpoch, so walk mode pays only for
+// a lookup after the first frame.
 export function bridgeLayout(world, tile) {
+  const epoch = world.bridgeEpoch || 0;
+  if (tile._bridge && tile._bridge.epoch === epoch) return tile._bridge.layout;
+  const layout = computeBridgeLayout(world, tile);
+  tile._bridge = { epoch, layout };
+  return layout;
+}
+
+function computeBridgeLayout(world, tile) {
   const all = wallCells(world, tile);
   const region = new Map();
   const add = (c) => {
@@ -63,7 +78,7 @@ export function bridgeLayout(world, tile) {
   for (const c of all.values()) {
     if (c.surf === SURF.WATER || (openGround(c.surf) && crossWidth(all, c) >= 2)) add(c);
   }
-  if (!region.size) return { cells: new Set(), bridges: [] };
+  if (!region.size) return { cells: new Set(), bridges: [], decks: [], landings: [], rails: [] };
 
   // Fill one skipped cell between two bridge cells on the same row or column.
   let changed = true;
@@ -172,5 +187,91 @@ export function bridgeLayout(world, tile) {
     }
     bridges.push({ owner: owner.tx + ',' + owner.tz, cells });
   }
-  return { cells: new Set(region.keys()), bridges };
+
+  // The same edges addBridge draws: open sides are rails, true ends are bank
+  // landings. Walk mode uses these rectangles for height and rail blocking.
+  const decks = [];
+  const landings = [];
+  const rails = [];
+  const has = (gx, gz) => region.has(K(gx, gz));
+  for (const c of region.values()) {
+    const x = wx(c.gx), z = wz(c.gz);
+    const x0 = x - CELL / 2, x1 = x + CELL / 2, z0 = z - CELL / 2, z1 = z + CELL / 2;
+    const left = !has(c.gx - 1, c.gz), right = !has(c.gx + 1, c.gz);
+    const front = !has(c.gx, c.gz - 1), back = !has(c.gx, c.gz + 1);
+    const ex0 = x0 - (left ? OVER : 0), ex1 = x1 + (right ? OVER : 0);
+    const ez0 = z0 - (front ? OVER : 0), ez1 = z1 + (back ? OVER : 0);
+    decks.push({ x0: ex0, x1: ex1, z0: ez0, z1: ez1 });
+    const otherAxis = (dx, dz) => {
+      const q = region.get(K(c.gx + dx, c.gz + dz));
+      return !!q && q.axis !== c.axis;
+    };
+    const bend = otherAxis(1, 0) || otherAxis(-1, 0) || otherAxis(0, 1) || otherAxis(0, -1)
+      || otherAxis(1, 1) || otherAxis(1, -1) || otherAxis(-1, 1) || otherAxis(-1, -1);
+    const side = (edge, alongX, dir) => {
+      const end = alongX ? (c.axis === 0) : (c.axis === 1);
+      if (end && !bend) {
+        // bank landing slab: 0.22 long and 0.35 wide, starting at the deck edge
+        if (alongX) {
+          const ox = edge + dir * 0.22;
+          landings.push({ x0: Math.min(edge, ox), x1: Math.max(edge, ox), z0: z - 0.175, z1: z + 0.175 });
+        } else {
+          const oz = edge + dir * 0.22;
+          landings.push({ x0: x - 0.175, x1: x + 0.175, z0: Math.min(edge, oz), z1: Math.max(edge, oz) });
+        }
+        return;
+      }
+      if (alongX) {
+        rails.push({ x0: edge - RAIL_PAD, x1: edge + RAIL_PAD, z0: ez0, z1: ez1 });
+      } else {
+        rails.push({ x0: ex0, x1: ex1, z0: edge - RAIL_PAD, z1: edge + RAIL_PAD });
+      }
+    };
+    if (left) side(ex0, true, -1);
+    if (right) side(ex1, true, 1);
+    if (front) side(ez0, false, -1);
+    if (back) side(ez1, false, 1);
+  }
+  return { cells: new Set(region.keys()), bridges, decks, landings, rails };
+}
+
+// Height of the walkable surface at a point: the deck or a bank landing.
+// Everywhere else is the flat ground at 0. Cheap: one cell test and a few
+// cached rectangles.
+export function bridgeGround(world, x, z) {
+  const tile = world.tileAt(x, z);
+  const layout = bridgeLayout(world, tile);
+  const inside = (r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
+  for (const r of layout.decks) if (inside(r)) return BRIDGE_TOP;
+  for (const r of layout.landings) if (inside(r)) return BRIDGE_TOP;
+  return 0;
+}
+
+function segRect(x0, z0, x1, z1, rx0, rz0, rx1, rz1) {
+  const dx = x1 - x0, dz = z1 - z0;
+  let tmin = 0, tmax = 1;
+  const slab = (p, d, min, max) => {
+    if (Math.abs(d) < 1e-9) return p >= min && p <= max;
+    let a = (min - p) / d, b = (max - p) / d;
+    if (a > b) { const t = a; a = b; b = t; }
+    tmin = Math.max(tmin, a);
+    tmax = Math.min(tmax, b);
+    return tmin <= tmax;
+  };
+  return slab(x0, dx, rx0, rx1) && slab(z0, dz, rz0, rz1);
+}
+
+// True when a step would cross a bridge rail. Rails are short cached
+// rectangles, so this stays cheap and never needs a physics pass.
+export function bridgeBlocked(world, x0, z0, x1, z1) {
+  if (x0 === x1 && z0 === z1) return false;
+  const a = bridgeLayout(world, world.tileAt(x0, z0));
+  const b = bridgeLayout(world, world.tileAt(x1, z1));
+  const layouts = a === b ? [a] : [a, b];
+  for (const layout of layouts) {
+    for (const r of layout.rails) {
+      if (segRect(x0, z0, x1, z1, r.x0, r.z0, r.x1, r.z1)) return true;
+    }
+  }
+  return false;
 }
