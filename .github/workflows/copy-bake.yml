@@ -16,6 +16,9 @@ jobs:
       - name: Copy studio files from live, check, commit
         run: |
           set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main
           base="https://ember-3d-dnb0ac.freebuff.site/studio"
           cb="cb=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$RANDOM"
           curl -fsSL "$base/app.js?$cb" -o studio/app.js
@@ -32,9 +35,6 @@ jobs:
           d0816d32d590def18ec2939f511c89f710b6bab9ba71cd356dd615af0cb12b49  studio/light.js
           9791e6e039997cd8b3e8207e4cee10e32b03b5c0f725a1bdd4326021c61ff49c  studio/world.js
           EOF
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git pull --rebase origin main
           git add studio/app.js studio/app.css studio/index.html studio/view.js studio/light.js studio/world.js
           git rm -q .github/workflows/copy-bake.yml
           git commit -m "studio: bake light (pass 3)"
