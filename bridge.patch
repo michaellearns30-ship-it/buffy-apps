@@ -1,0 +1,106 @@
+--- a/studio/shapes.js
++++ b/studio/shapes.js
+@@ -4,6 +4,7 @@
+ 
+ import { styleColour, shade } from './art.js';
+ import { addChicagoHouse } from './chicago.js';
++import { CELL, HALF, SURF } from './world.js';
+ 
+ const colourCache = new Map();
+ // styleKey is the style name ('greywater', 'cartoon' or 'pixel'), never the
+@@ -1236,6 +1237,97 @@
+   m.origin(0, 0, 0, 0);
+ }
+ 
++// One bridge span: a deck at a steady height, low sides along every open
++// edge, a landing and a stone abutment at each bank end, and a pier or two.
++// The cells are global ground cells; the deck is built cell by cell, so two
++// cells share an edge exactly and a bend follows the drawn line.
++export function addBridge(m, cells, style) {
++  const set = new Set(cells.map((c) => c.gx + ',' + c.gz));
++  const has = (gx, gz) => set.has(gx + ',' + gz);
++  const at = new Map(cells.map((c) => [c.gx + ',' + c.gz, c]));
++  const wallHex = style.clay ? '#d9b99d' : style.wet ? '#6a6a63' : style.flat ? '#e2dccb' : '#8a8c85';
++  const deckHex = shade(wallHex, 0.08);
++  const sideHex = wallHex;
++  const pierHex = shade(wallHex, -0.14);
++  const postHex = shade(wallHex, -0.05);
++  const stoneHex = shade(wallHex, -0.2);
++  const OVER = 0.125, TOP = 0.46, TH = 0.10, RAIL_H = 0.30, RAIL_T = 0.06, POST = 0.07;
++  const posts = new Set();
++  const post = (x, z, h, s) => {
++    const k = x.toFixed(3) + ',' + z.toFixed(3) + ',' + h.toFixed(2) + ',' + s.toFixed(2);
++    if (posts.has(k)) return;
++    posts.add(k);
++    m.box(x, TOP + h / 2, z, s, h, s, postHex);
++  };
++  const rail = (x, z, sx, sz) => {
++    m.box(x, TOP + RAIL_H / 2, z, sx, RAIL_H, sz, sideHex);
++  };
++  const landing = (x, z, sx, sz) => {
++    m.box(x, TOP - 0.04, z, sx, 0.08, sz, deckHex);
++    m.box(x, (TOP - 0.04) / 2, z, Math.max(0.26, sx * 0.9), TOP - 0.04, Math.max(0.26, sz * 0.9), stoneHex);
++  };
++  for (const c of cells) {
++    const x = (c.gx + 0.5) * CELL - HALF;
++    const z = (c.gz + 0.5) * CELL - HALF;
++    const x0 = x - CELL / 2, x1 = x + CELL / 2, z0 = z - CELL / 2, z1 = z + CELL / 2;
++    const left = !has(c.gx - 1, c.gz), right = !has(c.gx + 1, c.gz);
++    const front = !has(c.gx, c.gz - 1), back = !has(c.gx, c.gz + 1);
++    const ex0 = x0 - (left ? OVER : 0), ex1 = x1 + (right ? OVER : 0);
++    const ez0 = z0 - (front ? OVER : 0), ez1 = z1 + (back ? OVER : 0);
++    // deck top and underside
++    m.quadN([ex0, TOP, ez0], [ex0, TOP, ez1], [ex1, TOP, ez1], [ex1, TOP, ez0], deckHex, 0, 1, 0);
++    m.quadN([ex0, TOP - TH, ez0], [ex1, TOP - TH, ez0], [ex1, TOP - TH, ez1], [ex0, TOP - TH, ez1], sideHex, 0, -1, 0);
++    // open sides get a fascia, so the deck reads as a solid span
++    if (left) m.quadN([ex0, TOP - TH, ez0], [ex0, TOP - TH, ez1], [ex0, TOP, ez1], [ex0, TOP, ez0], sideHex, -1, 0, 0);
++    if (right) m.quadN([ex1, TOP - TH, ez0], [ex1, TOP, ez0], [ex1, TOP, ez1], [ex1, TOP - TH, ez1], sideHex, 1, 0, 0);
++    if (front) m.quadN([ex0, TOP - TH, ez0], [ex0, TOP, ez0], [ex1, TOP, ez0], [ex1, TOP - TH, ez0], sideHex, 0, 0, -1);
++    if (back) m.quadN([ex0, TOP - TH, ez1], [ex1, TOP - TH, ez1], [ex1, TOP, ez1], [ex0, TOP, ez1], sideHex, 0, 0, 1);
++    // A side along the stroke is a rail. An open end along the stroke is a
++    // landing on the bank. At a bend the open edge is railed, so the span
++    // stays closed all the way round.
++    const otherAxis = (dx, dz) => {
++      const q = at.get((c.gx + dx) + ',' + (c.gz + dz));
++      return !!q && q.axis !== c.axis;
++    };
++    // A bend can turn on the next cell or on the diagonal, so both are read.
++    const bend = otherAxis(1, 0) || otherAxis(-1, 0) || otherAxis(0, 1) || otherAxis(0, -1)
++      || otherAxis(1, 1) || otherAxis(1, -1) || otherAxis(-1, 1) || otherAxis(-1, -1);
++    const side = (edge, alongX, dir) => {
++      const end = alongX ? (c.axis === 0) : (c.axis === 1);
++      if (end && !bend) {
++        // bank end: a landing slab and a stone abutment under it
++        if (alongX) {
++          landing(edge + dir * 0.11, z, 0.22, 0.25 + 0.10);
++          post(edge, z - 0.175, 0.42, 0.09);
++          post(edge, z + 0.175, 0.42, 0.09);
++        } else {
++          landing(x, edge + dir * 0.11, 0.25 + 0.10, 0.22);
++          post(x - 0.175, edge, 0.42, 0.09);
++          post(x + 0.175, edge, 0.42, 0.09);
++        }
++        return;
++      }
++      if (alongX) {
++        rail(edge + dir * RAIL_T / 2, z, RAIL_T, CELL);
++        post(edge, z - CELL / 2, 0.36, POST);
++        post(edge, z + CELL / 2, 0.36, POST);
++      } else {
++        rail(x, edge + dir * RAIL_T / 2, CELL, RAIL_T);
++        post(x - CELL / 2, edge, 0.36, POST);
++        post(x + CELL / 2, edge, 0.36, POST);
++      }
++    };
++    if (left) side(ex0, true, -1);
++    if (right) side(ex1, true, 1);
++    if (front) side(ez0, false, -1);
++    if (back) side(ez1, false, 1);
++    // a pier under the water, every two units along the span
++    if (c.surf === SURF.WATER && (c.axis === 0 ? c.gx : c.gz) % 8 === 0) {
++      m.box(x, (TOP - TH) / 2, z, 0.18, TOP - TH, 0.18, pierHex);
++    }
++  }
++}
++
+ // ---- fences ---------------------------------------------------------------
