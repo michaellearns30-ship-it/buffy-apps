@@ -32,6 +32,11 @@ mkdir -p "$BUILD/gen" "$BUILD/classes" "$BUILD/dex"
 SRC="$HERE/app/src/main"
 OUT="$HERE/buffy-clipboard-v${VERSION_NAME}.apk"
 
+if [ ! -f "$SRC/java/com/buffy/clipboard/MainActivity.java" ]; then
+  echo "Restoring MainActivity.java from compressed parts"
+  "$HERE/restore-source.sh"
+fi
+
 echo "1/6 aapt2 compile"
 "$BT/aapt2" compile --dir "$SRC/res" -o "$BUILD/res.zip"
 

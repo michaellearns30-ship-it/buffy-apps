@@ -30,8 +30,10 @@ No Gradle, no AndroidX. Only Android framework APIs.
 export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk
 cd android
-./build.sh
+bash build.sh
 ```
+
+If `app/src/main/java/com/buffy/clipboard/MainActivity.java` is missing, `build.sh` first runs `restore-source.sh` to recreate it from the compressed parts in the repo.
 
 The script runs aapt2, javac, d8, zipalign and apksigner, then checks the signature.
 Output: `android/buffy-clipboard-v1.0.0.apk`.
@@ -39,7 +41,7 @@ Output: `android/buffy-clipboard-v1.0.0.apk`.
 ## Source layout
 
 - `app/src/main/AndroidManifest.xml`: app entry, Share menu targets (ACTION_SEND and ACTION_SEND_MULTIPLE, `*/*`), clipboard file provider.
-- `app/src/main/java/com/buffy/clipboard/MainActivity.java`: UI, share import, viewer, Copy, Save, Delete, delete-original flow, file picker.
+- `app/src/main/java/com/buffy/clipboard/MainActivity.java`: UI, share import, viewer, Copy, Save, Delete, delete-original flow, file picker. In the repo it is stored compressed as `MainActivity.java.gz.b64.part0` ... `part7`. Run `./restore-source.sh` to rebuild the `.java` file, or just run `bash build.sh` (it restores it automatically when missing).
 - `app/src/main/java/com/buffy/clipboard/Store.java`: items saved in app-private storage (`filesDir/items/` and `filesDir/items.json`).
 - `app/src/main/java/com/buffy/clipboard/ClipProvider.java`: read-only `content://com.buffy.clipboard.files/<id>` for image Copy.
 - `app/src/main/res/`: app name, dark theme, launcher icons.
