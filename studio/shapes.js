@@ -3,6 +3,7 @@
 // The same shapes are built at different proportions per art style.
 
 import { styleColour, shade } from './art.js';
+import { addChicagoHouse } from './chicago.js';
 
 const colourCache = new Map();
 // styleKey is the style name ('greywater', 'cartoon' or 'pixel'), never the
@@ -689,6 +690,15 @@ export function addBuilding(m, item, style) {
   m.origin(item.x, 0.02, item.z, item.rot || 0);
   const wall = era.wall;
   const wallCol = r() > 0.72 ? era.wall2 : wall;
+
+  // Chicago neighbourhood houses from the Beverly map (bungalows, two-flats,
+  // greystones, cottages, ridge houses, store, church, school). The nine build
+  // eras above keep their old shapes.
+  if (era.houseType) {
+    addChicagoHouse(m, item, era, style, w, d, fh, H, r, seed);
+    m.origin(0, 0, 0, 0);
+    return;
+  }
 
   if (style.clay) {
     // clay: one soft rounded block, a stepped soft roof, and windows and doors

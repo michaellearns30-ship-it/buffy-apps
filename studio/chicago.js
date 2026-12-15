@@ -1,0 +1,731 @@
+// Chicago neighbourhood geometry for the Beverly map: brick bungalows, two-flats
+// with stacked back porches, greystones, cottages, ridge houses (gable, hip and
+// tower), a corner store with a sign, a church with a bell tower, a school block,
+// plus parked cars, a small train platform and its track.
+//
+// Everything is added into the same merged tile Mesh as the rest of the studio
+// (one draw call per tile) and uses only the existing save fields. It is called
+// from addBuilding() when an era has a houseType, and from the tile builder for
+// the car / platform / track prop kinds.
+
+import { shade } from './art.js';
+
+const LIT = ['#ffe6b0', '#cfe8ff', '#ffd08a'];
+const CAR_COLORS = {
+  red: '#7e322b', blue: '#35536f', grey: '#7d8284', green: '#3f5c49',
+  white: '#d8d5cc', black: '#2c2f31', tan: '#a48c6c',
+};
+
+export function addChicagoHouse(m, item, era, style, w, d, fh, H, r, seed) {
+  const clay = !!style.clay;
+  const lite = !!style.lowpoly;
+  const neon = !!style.neon;
+
+  const wall = neon ? shade(era.wall, -0.94) : era.wall;
+  const wallAlt = neon ? shade(era.wall2, -0.94) : era.wall2;
+  const trim = neon ? shade(era.trim, -0.82) : era.trim;
+  const roofA = neon ? shade(era.roof, -0.93) : era.roof;
+  const roofB = neon ? shade(era.roof2, -0.93) : era.roof2;
+  const doorC = neon ? shade(era.door, -0.7) : era.door;
+  const stone = neon ? wallAlt : (era.stone || '#8f8c82');
+  const stoneDark = neon ? wallAlt : shade(era.stone || '#8f8c82', -0.12);
+
+  const glassHex = (i) => {
+    if (neon) return r() > 0.38 ? LIT[Math.floor(r() * LIT.length)] : shade(era.window, -0.75);
+    const g = ['#26323a', '#2d3b44', '#222d34', '#33434b'];
+    return g[Math.floor(Math.abs((seed || 1) + (i || 0) * 5)) % g.length];
+  };
+
+  const B = (x, y, z, sx, sy, sz, hex) => {
+    if (clay && Math.min(sx, sy, sz) > 0.1) m.rbox(x, y, z, sx, sy, sz, hex, Math.min(0.09, Math.min(sx, sy, sz) * 0.24));
+    else m.box(x, y, z, sx, sy, sz, hex);
+  };
+
+  // A window on a wall that faces +z (front) at local z = zf.
+  const fWin = (x, y, zf, ww, wh, hex) => {
+    if (clay) {
+      m.cpanel(x, y, zf, ww, wh, hex, 1, shade(wall, -0.35));
+      B(x, y - wh / 2 - 0.045, zf + 0.05, ww + 0.14, 0.06, 0.12, trim);
+      return;
+    }
+    if (lite) { B(x, y, zf + 0.02, ww, wh, 0.06, hex); return; }
+    B(x, y, zf + 0.015, ww + 0.11, wh + 0.11, 0.055, trim);
+    B(x, y, zf + 0.045, ww, wh, 0.06, hex);
+    if (ww > 0.3) {
+      B(x, y, zf + 0.08, 0.028, wh, 0.025, shade(trim, -0.35));
+      B(x, y + wh * 0.12, zf + 0.08, ww, 0.026, 0.025, shade(trim, -0.35));
+    }
+    B(x, y - wh / 2 - 0.06, zf + 0.05, ww + 0.17, 0.07, 0.15, trim);
+    B(x, y + wh / 2 + 0.06, zf + 0.045, ww + 0.17, 0.06, 0.13, trim);
+  };
+
+  // A window on a side wall at local x = ±w/2, facing out along sx (±1).
+  const sWin = (sx, xw, y, z, ww, wh, hex) => {
+    if (clay) {
+      B(xw + sx * 0.035, y, z, 0.12, wh + 0.12, ww + 0.12, trim);
+      B(xw + sx * 0.075, y, z, 0.12, wh, ww, hex);
+      return;
+    }
+    if (lite) return;
+    B(xw + sx * 0.02, y, z, 0.055, wh + 0.1, ww + 0.1, trim);
+    B(xw + sx * 0.05, y, z, 0.06, wh, ww, hex);
+  };
+
+  const door = (x, yBase, zf, dw, dh, hex) => {
+    if (clay) { m.cpanel(x, yBase + dh / 2, zf, dw, dh, hex, 1, shade(wall, -0.35)); return; }
+    B(x, yBase + dh / 2, zf + 0.02, dw + 0.13, dh + 0.08, 0.06, trim);
+    B(x, yBase + dh / 2, zf + 0.05, dw, dh, 0.06, hex);
+    if (!lite) B(x + dw * 0.28, yBase + dh * 0.48, zf + 0.085, 0.045, 0.06, 0.025, trim);
+  };
+
+  const doorBack = (x, yBase, zf, dw, dh, hex) => {
+    if (clay) { m.cpanel(x, yBase + dh / 2, zf, dw, dh, hex, -1, shade(wall, -0.35)); return; }
+    B(x, yBase + dh / 2, zf - 0.02, dw + 0.11, dh + 0.08, 0.06, trim);
+    B(x, yBase + dh / 2, zf - 0.05, dw, dh, 0.06, hex);
+  };
+
+  // Solid steps that stack down and out along +z from a wall at zWall.
+  const steps = (x, zWall, yBase, count, width, hex) => {
+    for (let i = 0; i < count; i++) {
+      const top = yBase * (count - i) / (count + 0.4);
+      if (top > 0.02) B(x, top / 2, zWall + 0.14 + i * 0.22, width, top, 0.24, hex);
+    }
+  };
+
+  const chimney = (x, z, y0, y1) => {
+    B(x, (y0 + y1) / 2, z, 0.34, y1 - y0, 0.34, stone);
+    B(x, y1 + 0.04, z, 0.44, 0.1, 0.44, trim);
+  };
+
+  // Low hipped roof: four slopes, a short ridge, a fascia board. Clay gets two
+  // soft stacked slabs; low-poly gets four flat faces with no trim.
+  const hipRoof = (cx, cz, rw, rd, y, rise, over, colA, colB, ridgeFrac) => {
+    const hw = rw / 2 + over, hd = rd / 2 + over;
+    if (clay) {
+      B(cx, y + rise * 0.3, cz, rw + over * 2, rise * 0.58, rd + over * 2, colA);
+      B(cx, y + rise * 0.72, cz, rw * 0.72 + over, rise * 0.5, rd * 0.68 + over, colB);
+      return;
+    }
+    const rh = Math.max(0.08, hw * ridgeFrac);
+    m.quadN([cx - hw, y, cz + hd], [cx + hw, y, cz + hd], [cx + rh, y + rise, cz], [cx - rh, y + rise, cz], colA, 0, 1, 1);
+    m.quadN([cx + hw, y, cz - hd], [cx - hw, y, cz - hd], [cx - rh, y + rise, cz], [cx + rh, y + rise, cz], colA, 0, 1, -1);
+    m.triN([cx + hw, y, cz + hd], [cx + hw, y, cz - hd], [cx + rh, y + rise, cz], colB, 1, 1, 0);
+    m.triN([cx - hw, y, cz - hd], [cx - hw, y, cz + hd], [cx - rh, y + rise, cz], colB, -1, 1, 0);
+    if (!lite) {
+      B(cx, y - 0.04, cz + hd, hw * 2, 0.08, 0.1, trim);
+      B(cx, y - 0.04, cz - hd, hw * 2, 0.08, 0.1, trim);
+      B(cx + hw, y - 0.04, cz, 0.1, 0.08, hd * 2, trim);
+      B(cx - hw, y - 0.04, cz, 0.1, 0.08, hd * 2, trim);
+    }
+    B(cx, y + rise + 0.03, cz, rh * 2 + 0.18, 0.1, 0.16, colB);
+  };
+
+  // Gable roof. ridgeZ true: the ridge runs front to back, so the gable triangle
+  // faces the street (front gable). False: the ridge runs left to right.
+  const gable = (cx, cz, rw, rd, y, rise, over, colA, colB, ridgeZ, gableHex) => {
+    const hw = rw / 2 + over, hd = rd / 2 + over;
+    if (clay) {
+      B(cx, y + rise * 0.28, cz, rw + over * 2, rise * 0.52, rd + over * 2, colA);
+      if (ridgeZ) B(cx, y + rise * 0.7, cz, rw * 0.56 + 0.24, rise * 0.46, rd + over * 2 + 0.18, colB);
+      else B(cx, y + rise * 0.7, cz, rw + over * 2 + 0.18, rise * 0.46, rd * 0.56 + 0.24, colB);
+      return;
+    }
+    if (ridgeZ) {
+      m.quadN([cx - hw, y, cz + hd], [cx - hw, y, cz - hd], [cx, y + rise, cz - hd], [cx, y + rise, cz + hd], colA, -1, 1, 0);
+      m.quadN([cx + hw, y, cz - hd], [cx + hw, y, cz + hd], [cx, y + rise, cz + hd], [cx, y + rise, cz - hd], colB, 1, 1, 0);
+      m.triN([cx - rw / 2, y, cz + rd / 2], [cx + rw / 2, y, cz + rd / 2], [cx, y + rise, cz + rd / 2], gableHex, 0, 0, 1);
+      m.triN([cx + rw / 2, y, cz - rd / 2], [cx - rw / 2, y, cz - rd / 2], [cx, y + rise, cz - rd / 2], gableHex, 0, 0, -1);
+      if (!lite) {
+        B(cx, y + rise + 0.03, cz, 0.15, 0.1, rd + over * 2, colB);
+        B(cx, y - 0.04, cz + hd, hw * 2, 0.08, 0.1, trim);
+        B(cx, y - 0.04, cz - hd, hw * 2, 0.08, 0.1, trim);
+      }
+    } else {
+      m.quadN([cx - hw, y, cz + hd], [cx + hw, y, cz + hd], [cx + hw, y + rise, cz], [cx - hw, y + rise, cz], colA, 0, 1, 1);
+      m.quadN([cx + hw, y, cz - hd], [cx - hw, y, cz - hd], [cx - hw, y + rise, cz], [cx + hw, y + rise, cz], colB, 0, 1, -1);
+      m.triN([cx + rw / 2, y, cz - rd / 2], [cx + rw / 2, y, cz + rd / 2], [cx + rw / 2, y + rise, cz], gableHex, 1, 0, 0);
+      m.triN([cx - rw / 2, y, cz + rd / 2], [cx - rw / 2, y, cz - rd / 2], [cx - rw / 2, y + rise, cz], gableHex, -1, 0, 0);
+      if (!lite) {
+        B(cx, y + rise + 0.03, cz, rw + over * 2, 0.1, 0.15, colB);
+        B(cx + hw, y - 0.04, cz, 0.1, 0.08, hd * 2, trim);
+        B(cx - hw, y - 0.04, cz, 0.1, 0.08, hd * 2, trim);
+      }
+    }
+  };
+
+  const zf = d / 2;
+  const baySide = item.form === 'l' ? -1 : 1;
+  const floors = item.floors || 2;
+
+  // ---- brick bungalow: low hipped roof, front dormer, porch steps, wide front bay
+  if (era.houseType === 'bungalow') {
+    const xBay = baySide * (-w * 0.17);
+    const xDoor = -baySide * (w * 0.28);
+    B(0, H / 2, 0, w, H, d, wall);
+    B(0, 0.11, 0, w + 0.09, 0.22, d + 0.09, trim);
+    if (!lite) B(0, H - 0.04, 0, w + 0.06, 0.08, d + 0.06, trim);
+
+    // wide front bay beside the door
+    const bw = w * 0.56, bz = zf + 0.15;
+    B(xBay, (0.22 + H) / 2, bz, bw, H - 0.22, 0.34, wall);
+    B(xBay, 0.2, bz + 0.02, bw + 0.09, 0.2, 0.42, trim);
+    B(xBay, H + 0.02, bz, bw + 0.08, 0.08, 0.42, trim);
+    const wy = 0.24 + (H - 0.24) * 0.58;
+    for (let i = 0; i < 3; i++) fWin(xBay + (i - 1) * bw * 0.29, wy, bz + 0.18, bw * 0.22, Math.min(0.58, (H - 0.3) * 0.62), glassHex(i));
+    sWin(baySide, xBay + baySide * bw / 2, wy, bz, 0.35, 0.42, glassHex(4));
+    sWin(-baySide, xBay - baySide * bw / 2, wy, bz, 0.35, 0.42, glassHex(5));
+
+    // door, raised stoop, steps, piers and porch canopy
+    const stoopY = 0.24, doorW = 0.42, doorH = Math.min(0.78, H - stoopY - 0.22);
+    door(xDoor, stoopY, zf, doorW, doorH, doorC);
+    B(xDoor, stoopY - 0.05, zf + 0.42, 1.02, 0.11, 0.74, trim);
+    steps(xDoor, zf + 0.76, stoopY, 2, 0.86, trim);
+    const py = 0.24 + doorH + 0.2;
+    for (const s of [-1, 1]) B(xDoor + s * 0.46, (stoopY + py) / 2, zf + 0.72, 0.15, py - stoopY, 0.15, trim);
+    B(xDoor, py, zf + 0.46, 1.16, 0.12, 0.98, roofA);
+    if (!lite) {
+      B(xDoor, py + 0.05, zf + 0.95, 1.2, 0.08, 0.1, trim);
+      B(xDoor, py - 0.04, zf + 0.8, 1.02, 0.08, 0.08, trim);
+    }
+
+    // low hipped roof, wide eaves
+    const rise = 0.8;
+    hipRoof(0, 0, w, d, H, rise, 0.42, roofA, roofB, 0.3);
+
+    // front dormer on the front slope: box with a window and a small gable roof
+    const dx = xBay * 0.9, dz = zf - 0.55, dy = H + 0.2;
+    B(dx, dy + 0.18, dz, bw * 0.62, 0.5, 0.62, wall);
+    fWin(dx, dy + 0.22, dz + 0.31, bw * 0.42, 0.28, glassHex(7));
+    if (clay) B(dx, dy + 0.5, dz, bw * 0.74, 0.12, 0.76, roofB);
+    else {
+      const mw = bw * 0.36, md = 0.4, my = dy + 0.42;
+      m.quadN([dx - mw, my, dz + md], [dx - mw, my, dz - md], [dx, my + 0.24, dz - md], [dx, my + 0.24, dz + md], roofB, -1, 1, 0);
+      m.quadN([dx + mw, my, dz - md], [dx + mw, my, dz + md], [dx, my + 0.24, dz + md], [dx, my + 0.24, dz - md], roofB, 1, 1, 0);
+      B(dx, my + 0.24, dz, 0.1, 0.08, 0.86, roofA);
+    }
+
+    // side windows and chimney
+    const sy = H * 0.55;
+    sWin(1, w / 2, sy, -d * 0.18, 0.45, 0.42, glassHex(9));
+    sWin(-1, -w / 2, sy, -d * 0.18, 0.45, 0.42, glassHex(10));
+    chimney(-baySide * w * 0.26, -d * 0.14, H + rise * 0.2, H + rise + 0.42);
+    B(0, 0.09, -zf - 0.16, 0.9, 0.16, 0.4, trim);
+    return;
+  }
+
+  // ---- two-flat: entry porch one side, projecting two-storey bay other side,
+  // flat roof with cornice, and stacked wooden porches at the back
+  if (era.houseType === 'twflat') {
+    const xBay = baySide * w * 0.2;
+    const xDoor = -baySide * w * 0.28;
+    B(0, H / 2, 0, w, H, d, wall);
+    B(0, 0.11, 0, w + 0.09, 0.22, d + 0.09, trim);
+    B(0, fh, 0, w + 0.07, 0.1, d + 0.07, trim);
+    B(0, H - 0.12, 0, w + 0.1, 0.14, d + 0.1, trim);
+
+    // projecting bay on one side, two storeys of windows
+    const bw = w * 0.5, bz = zf + 0.16;
+    B(xBay, H / 2, bz, bw, H - 0.16, 0.36, wall);
+    B(xBay, 0.16, bz + 0.01, bw + 0.08, 0.2, 0.42, trim);
+    B(xBay, H - 0.13, bz + 0.01, bw + 0.1, 0.14, 0.44, trim);
+    for (let f = 0; f < 2; f++) {
+      const wy = f * fh + fh * 0.55;
+      for (let i = 0; i < 2; i++) fWin(xBay + (i - 0.5) * bw * 0.46, wy, bz + 0.19, bw * 0.36, fh * 0.44, glassHex(f * 2 + i));
+      sWin(baySide, xBay + baySide * bw / 2, wy, bz, 0.34, fh * 0.4, glassHex(f + 5));
+      sWin(-baySide, xBay - baySide * bw / 2, wy, bz, 0.34, fh * 0.4, glassHex(f + 6));
+    }
+
+    // entry porch on the other side: stoop, steps, full-height posts, balcony
+    const pw = w * 0.34, py0 = 0.22;
+    B(xDoor, py0 / 2 + 0.05, zf + 0.42, pw, py0, 0.74, trim);
+    steps(xDoor, zf + 0.78, py0, 2, pw * 0.82, trim);
+    door(xDoor, py0, zf, 0.42, Math.min(0.72, fh - 0.38), doorC);
+    B(xDoor, fh + 0.2, zf + 0.42, pw, 0.1, 0.74, roofB);
+    door(xDoor, fh + 0.25, zf, 0.42, Math.min(0.72, fh - 0.42), doorC);
+    for (const s of [-1, 1]) B(xDoor + s * (pw / 2 - 0.08), (py0 + H) / 2, zf + 0.72, 0.14, H - py0, 0.14, trim);
+    if (!lite || clay) {
+      B(xDoor, fh + 0.52, zf + 0.76, pw, 0.07, 0.06, trim);
+      for (let i = 0; i < 4; i++) B(xDoor - pw / 2 + 0.1 + i * (pw - 0.2) / 3, fh + 0.4, zf + 0.76, 0.05, 0.24, 0.05, trim);
+    }
+    B(xDoor, H + 0.08, zf + 0.38, pw + 0.16, 0.11, 0.9, roofA);
+    if (!lite) B(xDoor, H + 0.1, zf + 0.82, pw + 0.2, 0.09, 0.1, trim);
+
+    // a window on the main wall beside the bay, on both floors
+    const wx2 = -baySide * w * 0.14;
+    for (let f = 0; f < 2; f++) fWin(wx2, f * fh + fh * 0.55, zf, w * 0.15, fh * 0.42, glassHex(11 + f));
+    for (const s of [1, -1]) for (let f = 0; f < 2; f++) sWin(s, s * w / 2, f * fh + fh * 0.55, -d * 0.12, 0.48, fh * 0.42, glassHex(13 + f));
+
+    // flat roof, parapet and a cornice with dentils
+    B(0, H + 0.06, 0, w + 0.08, 0.12, d + 0.08, roofA);
+    const ph = 0.24;
+    B(0, H + 0.06 + ph / 2, zf - 0.02, w + 0.1, ph, 0.12, wall);
+    B(0, H + 0.06 + ph / 2, -zf + 0.02, w + 0.1, ph, 0.12, wall);
+    B(w / 2 - 0.02, H + 0.06 + ph / 2, 0, 0.12, ph, d + 0.1, wall);
+    B(-w / 2 + 0.02, H + 0.06 + ph / 2, 0, 0.12, ph, d + 0.1, wall);
+    B(0, H + 0.16, zf + 0.12, w + 0.26, 0.17, 0.26, trim);
+    B(0, H + 0.16, -zf - 0.12, w + 0.26, 0.17, 0.26, trim);
+    B(w / 2 + 0.12, H + 0.16, 0, 0.26, 0.17, d + 0.26, trim);
+    B(-w / 2 - 0.12, H + 0.16, 0, 0.26, 0.17, d + 0.26, trim);
+    if (!lite) for (let i = 0; i < 5; i++) B(-w / 2 + 0.25 + i * (w - 0.5) / 4, H - 0.03, zf + 0.12, 0.16, 0.12, 0.12, trim);
+    if (!lite || clay) B(0, H + 0.3, d * 0.2, 0.7, 0.5, 0.7, wallAlt);
+
+    // stacked back porches: two decks, rails, posts and a porch roof
+    const pwB = w * 0.72, pdB = 0.78, pz = -zf - pdB / 2;
+    for (let f = 0; f < 2; f++) {
+      const fy = f === 0 ? 0.22 : fh + 0.16;
+      B(0, fy, pz, pwB, 0.09, pdB, roofB);
+      doorBack(0, fy + 0.03, -zf, 0.4, 0.66, doorC);
+      if (!lite || clay) {
+        for (const s of [-1, 1]) B(s * pwB / 2, fy + 0.36, pz, 0.06, 0.07, pdB, trim);
+        B(0, fy + 0.36, pz - pdB / 2 + 0.03, pwB, 0.07, 0.06, trim);
+        for (let i = 0; i < 3; i++) B(-pwB / 2 + 0.15 + i * (pwB - 0.3) / 2, fy + 0.2, pz - pdB / 2 + 0.03, 0.05, 0.28, 0.05, trim);
+      }
+    }
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(sx * (pwB / 2 - 0.06), H / 2, pz + sz * (pdB / 2 - 0.06), 0.1, H, 0.1, trim);
+    B(0, H + 0.12, pz, pwB + 0.14, 0.1, pdB + 0.16, roofA);
+    chimney(w * 0.28, -d * 0.2, H + 0.2, H + 1.25);
+    return;
+  }
+
+  // ---- greystone: stone front, rusticated base, two-storey bay, raised stone
+  // stoop, heavy stone lintels and sills, low parapet with coping and a pediment
+  if (era.houseType === 'greystone') {
+    const bw = w * 0.52, xBay = -baySide * w * 0.16, xDoor = baySide * w * 0.3;
+    B(0, H / 2, 0, w, H, d, wall);
+    B(0, 0.34, 0, w + 0.08, 0.68, d + 0.08, wallAlt);
+    if (!lite) for (let i = 0; i < 3; i++) {
+      B(0, 0.14 + i * 0.22, zf + 0.06, w + 0.09, 0.035, 0.03, trim);
+      B(w / 2 + 0.055, 0.14 + i * 0.22, 0, 0.03, 0.035, d + 0.09, trim);
+      B(-w / 2 - 0.055, 0.14 + i * 0.22, 0, 0.03, 0.035, d + 0.09, trim);
+    }
+    const bz = zf + 0.14;
+    B(xBay, H / 2 + 0.05, bz, bw, H - 0.1, 0.32, wall);
+    B(xBay, 0.18, bz + 0.01, bw + 0.1, 0.36, 0.38, wallAlt);
+    B(xBay, H - 0.1, bz + 0.01, bw + 0.12, 0.18, 0.42, trim);
+    for (let f = 0; f < 2; f++) {
+      const wy = f * fh + fh * 0.55;
+      for (let i = 0; i < 2; i++) fWin(xBay + (i - 0.5) * bw * 0.48, wy, bz + 0.17, bw * 0.32, fh * 0.5, glassHex(f * 2 + i));
+      sWin(1, xBay + bw / 2, wy, bz, 0.34, fh * 0.45, glassHex(f + 7));
+      sWin(-1, xBay - bw / 2, wy, bz, 0.34, fh * 0.45, glassHex(f + 8));
+    }
+    const stoopY = 0.36, dh = Math.min(0.78, fh - 0.42);
+    door(xDoor, stoopY, zf, 0.42, dh, doorC);
+    B(xDoor, stoopY / 2, zf + 0.42, 0.96, stoopY, 0.76, wallAlt);
+    steps(xDoor, zf + 0.78, stoopY, 3, 0.82, trim);
+    if (!lite || clay) for (const s of [-1, 1]) B(xDoor + s * 0.5, stoopY / 2 + 0.08, zf + 0.42, 0.12, stoopY + 0.16, 0.8, wallAlt);
+    fWin(xDoor, fh + fh * 0.55, zf, 0.5, fh * 0.5, glassHex(9));
+    const xw = baySide * w * 0.12;
+    for (let f = 0; f < 2; f++) fWin(xw, f * fh + fh * 0.55, zf, w * 0.16, fh * 0.46, glassHex(10 + f));
+    for (const s of [1, -1]) for (let f = 0; f < 2; f++) sWin(s, s * w / 2, f * fh + fh * 0.55, -d * 0.1, 0.48, fh * 0.46, glassHex(12 + f));
+    B(0, fh, 0, w + 0.06, 0.09, d + 0.06, trim);
+
+    // flat stone roof with coping, cornice and a small raised pediment
+    B(0, H + 0.05, 0, w + 0.08, 0.1, d + 0.08, roofA);
+    B(0, H + 0.16, zf + 0.08, w + 0.22, 0.18, 0.22, trim);
+    B(0, H + 0.16, -zf - 0.08, w + 0.22, 0.18, 0.22, trim);
+    B(w / 2 + 0.08, H + 0.16, 0, 0.22, 0.18, d + 0.22, trim);
+    B(-w / 2 - 0.08, H + 0.16, 0, 0.22, 0.18, d + 0.22, trim);
+    B(0, H + 0.42, zf - 0.03, w, 0.34, 0.1, wall);
+    B(0, H + 0.42, -zf + 0.03, w, 0.34, 0.1, wall);
+    B(w / 2 - 0.03, H + 0.42, 0, 0.1, 0.34, d, wall);
+    B(-w / 2 + 0.03, H + 0.42, 0, 0.1, 0.34, d, wall);
+    B(0, H + 0.61, zf - 0.03, w + 0.1, 0.08, 0.16, trim);
+    B(0, H + 0.61, -zf + 0.03, w + 0.1, 0.08, 0.16, trim);
+    B(w / 2 - 0.03, H + 0.61, 0, 0.16, 0.08, d + 0.1, trim);
+    B(-w / 2 + 0.03, H + 0.61, 0, 0.16, 0.08, d + 0.1, trim);
+    if (!lite || clay) {
+      B(xBay, H + 0.78, zf - 0.02, bw * 0.7, 0.28, 0.14, wall);
+      B(xBay, H + 0.95, zf - 0.02, bw * 0.78, 0.08, 0.2, trim);
+    }
+    chimney(-baySide * w * 0.26, -d * 0.18, H + 0.4, H + 1.2);
+    return;
+  }
+
+  // ---- frame or stucco cottage: one storey on a stone base; front gable with
+  // a small porch canopy, or side gable with a full shallow front porch
+  if (era.houseType === 'cottage') {
+    const frontGable = era.gable !== 'side';
+    B(0, H / 2, 0, w, H, d, wall);
+    B(0, 0.16, 0, w + 0.08, 0.32, d + 0.08, stone);
+    if (!lite) B(0, H - 0.04, 0, w + 0.05, 0.08, d + 0.05, trim);
+    const wy = H * 0.56;
+    if (frontGable) {
+      const xDoor = -baySide * w * 0.26;
+      const rise = 0.98;
+      gable(0, 0, w, d, H, rise, 0.34, roofA, roofB, true, wall);
+      fWin(0, H + 0.36, zf, 0.34, 0.3, glassHex(4));
+      fWin(baySide * w * 0.06, wy, zf, w * 0.2, 0.46, glassHex(1));
+      fWin(baySide * w * 0.31, wy, zf, w * 0.16, 0.46, glassHex(2));
+      door(xDoor, 0.18, zf, 0.4, 0.72, doorC);
+      B(xDoor, 0.14, zf + 0.4, 0.88, 0.16, 0.72, stone);
+      steps(xDoor, zf + 0.76, 0.22, 2, 0.74, trim);
+      const py = 0.18 + 0.72 + 0.2;
+      B(xDoor, py, zf + 0.34, 0.96, 0.09, 0.7, roofA);
+      for (const s of [-1, 1]) B(xDoor + s * 0.36, py - 0.24, zf + 0.62, 0.09, 0.48, 0.09, trim);
+      if (!lite) B(xDoor, py + 0.04, zf + 0.68, 1.0, 0.07, 0.08, trim);
+      for (const s of [-1, 1]) sWin(s, s * w / 2, wy, -d * 0.12, 0.42, 0.42, glassHex(3));
+      chimney(baySide * w * 0.28, -d * 0.12, H + rise * 0.2, H + rise + 0.28);
+    } else {
+      const rise = 0.9;
+      gable(0, 0, w, d, H, rise, 0.36, roofA, roofB, false, wall);
+      const py = 0.88;
+      B(0, 0.2, zf + 0.42, w * 0.86, 0.16, 0.82, stone);
+      for (const s of [-1, 1]) B(s * (w * 0.86 / 2 - 0.16), py / 2 + 0.1, zf + 0.74, 0.13, py, 0.13, trim);
+      B(0, py + 0.12, zf + 0.42, w * 0.94, 0.1, 0.92, roofA);
+      if (!lite) B(0, py + 0.16, zf + 0.86, w * 0.96, 0.07, 0.08, trim);
+      door(0, 0.28, zf, 0.42, 0.68, doorC);
+      fWin(-w * 0.28, 0.62, zf, w * 0.2, 0.42, glassHex(1));
+      fWin(w * 0.28, 0.62, zf, w * 0.2, 0.42, glassHex(2));
+      steps(0, zf + 0.82, 0.28, 2, 0.8, trim);
+      for (const s of [-1, 1]) sWin(s, s * w / 2, wy, -d * 0.12, 0.42, 0.42, glassHex(3));
+      chimney(-w * 0.28, -d * 0.12, H + rise * 0.2, H + rise + 0.28);
+    }
+    return;
+  }
+
+  // ---- bigger ridge houses on long lots: front porch, bay and stepped windows
+  // with three roof shapes: front gable, big hip with dormer, and a corner tower
+  if (era.houseType === 'ridge') {
+    const kind = era.style || 'gable';
+    const xDoor = -baySide * w * 0.26;
+    B(0, H / 2, 0, w, H, d, wall);
+    B(0, 0.13, 0, w + 0.1, 0.26, d + 0.1, trim);
+    B(0, fh, 0, w + 0.07, 0.09, d + 0.07, trim);
+    if (!lite) B(0, H - 0.06, 0, w + 0.08, 0.11, d + 0.08, trim);
+
+    // full-width raised front porch under its own shallow roof
+    const py = 0.28;
+    B(0, py / 2 + 0.02, zf + 0.5, w * 0.92, py, 1.02, trim);
+    steps(xDoor, zf + 1.02, py, 3, 1.02, trim);
+    for (const px of [-w * 0.4, -w * 0.14, w * 0.14, w * 0.4]) B(px, py + (H - py) / 2, zf + 0.94, 0.13, H - py, 0.13, trim);
+    B(0, H - 0.06, zf + 0.5, w * 0.94, 0.11, 1.14, roofA);
+    if (!lite) B(0, H - 0.02, zf + 1.04, w * 0.96, 0.08, 0.08, trim);
+    if (!lite || clay) {
+      B(0, py + 0.44, zf + 0.94, w * 0.86, 0.06, 0.06, trim);
+      for (const rxp of [-w * 0.27, 0, w * 0.27]) B(rxp, py + 0.34, zf + 0.94, w * 0.24, 0.06, 0.06, trim);
+    }
+
+    // door and windows
+    door(xDoor, py + 0.02, zf, 0.44, Math.min(0.82, fh - 0.4), doorC);
+    for (let f = 0; f < floors; f++) {
+      const wy = f * fh + fh * 0.55;
+      if (f === 0) {
+        fWin(baySide * w * 0.12, wy, zf, w * 0.17, fh * 0.46, glassHex(f * 5));
+        fWin(baySide * w * 0.34, wy, zf, w * 0.17, fh * 0.46, glassHex(f * 5 + 1));
+      } else {
+        for (let i = 0; i < 3; i++) fWin((i - 1) * w * 0.28, wy, zf, w * 0.16, fh * 0.46, glassHex(f * 5 + i));
+      }
+    }
+    for (const s of [1, -1]) for (let f = 0; f < floors; f++) {
+      sWin(s, s * w / 2, f * fh + fh * 0.55, -d * 0.16, 0.46, fh * 0.44, glassHex(20 + f));
+      sWin(s, s * w / 2, f * fh + fh * 0.55, d * 0.16, 0.4, fh * 0.42, glassHex(30 + f));
+    }
+
+    if (kind === 'hip') {
+      const rise = 1.05;
+      hipRoof(0, 0, w, d, H, rise, 0.48, roofA, roofB, 0.32);
+      // front dormer
+      const dz = zf - 0.62, dy = H + 0.26;
+      B(0, dy + 0.2, dz, 0.86, 0.52, 0.66, wall);
+      fWin(0, dy + 0.24, dz + 0.33, 0.5, 0.3, glassHex(41));
+      if (clay) B(0, dy + 0.54, dz, 1.04, 0.12, 0.8, roofB);
+      else {
+        m.quadN([-0.52, dy + 0.46, dz + 0.4], [-0.52, dy + 0.46, dz - 0.4], [0, dy + 0.74, dz - 0.4], [0, dy + 0.74, dz + 0.4], roofB, -1, 1, 0);
+        m.quadN([0.52, dy + 0.46, dz - 0.4], [0.52, dy + 0.46, dz + 0.4], [0, dy + 0.74, dz + 0.4], [0, dy + 0.74, dz - 0.4], roofB, 1, 1, 0);
+        B(0, dy + 0.74, dz, 0.1, 0.08, 0.88, roofA);
+      }
+      chimney(baySide * w * 0.28, -d * 0.18, H + 0.3, H + 1.45);
+    } else if (kind === 'tower') {
+      const rise = 0.98;
+      hipRoof(-baySide * 0.25, -0.35, w * 0.86, d * 0.88, H, rise, 0.46, roofA, roofB, 0.3);
+      // round corner tower with a tall conical roof
+      const tx = baySide * (w / 2 - 0.34), tz = zf - 0.22, th = H + 1.5;
+      if (clay) {
+        m.cylinder(tx, 0.02, tz, 0.62, th, 10, wall, 0.56);
+        m.cylinder(tx, th - 0.18, tz, 0.7, 0.16, 10, trim);
+        m.cylinder(tx, th, tz, 0.62, 0.12, 10, trim, 0.9);
+        m.cone(tx, th + 0.1, tz, 0.92, 1.25, 8, roofB);
+      } else {
+        m.cylinder(tx, 0.02, tz, 0.62, th, 10, wall, 0.56);
+        m.cylinder(tx, th - 0.18, tz, 0.7, 0.16, 10, trim);
+        m.cylinder(tx, th, tz, 0.62, 0.12, 10, trim, 0.9);
+        m.cone(tx, th + 0.1, tz, 0.92, lite ? 1.1 : 1.35, lite ? 4 : 8, roofB);
+      }
+      for (let f = 0; f < floors; f++) {
+        const wy = f * fh + fh * 0.55;
+        if (clay) m.cpanel(tx - 0.0, wy, tz + 0.58, 0.3, 0.5, glassHex(50 + f), 1, shade(wall, -0.35));
+        else B(tx, wy, tz + 0.58, 0.3, 0.5, 0.1, glassHex(50 + f));
+      }
+      B(tx, th + 0.3, tz, 0.07, 0.5, 0.07, trim);
+      chimney(-baySide * w * 0.3, -d * 0.22, H + 0.4, H + 1.5);
+    } else {
+      const rise = 1.2;
+      gable(0, 0, w, d, H, rise, 0.4, roofA, roofB, true, wall);
+      // attic window and gable trim
+      fWin(0, H + 0.55, zf, 0.44, 0.4, glassHex(42));
+      if (!lite) {
+        B(0, H + 0.2, zf + 0.03, w * 0.6, 0.07, 0.08, trim);
+        B(0, H + rise - 0.08, zf + 0.08, 0.3, 0.16, 0.12, trim);
+      }
+      chimney(baySide * w * 0.28, -d * 0.2, H + 0.4, H + rise + 0.45);
+    }
+    return;
+  }
+
+  // ---- corner store: glass shopfront, awning, big sign with block lettering,
+  // flats above, flat roof with cornice and parapet
+  if (era.houseType === 'store') {
+    B(0, H / 2, 0, w, H, d, wall);
+    B(0, 0.12, 0, w + 0.09, 0.24, d + 0.09, trim);
+    B(0, fh, 0, w + 0.08, 0.11, d + 0.08, trim);
+    const gw = w * 0.72, gx = -w * 0.07, gh = fh * 0.64, gy = 0.12 + fh * 0.5;
+    if (clay) {
+      m.cpanel(gx, gy, zf, gw, gh, glassHex(1), 1, shade(wall, -0.35));
+      for (let i = 1; i < 3; i++) B(gx - gw / 2 + i * gw / 3, gy, zf + 0.08, 0.08, gh, 0.08, trim);
+    } else {
+      B(gx, gy, zf + 0.02, gw + 0.14, gh + 0.12, 0.07, trim);
+      B(gx, gy, zf + 0.055, gw, gh, 0.07, glassHex(1));
+      for (let i = 1; i < 3; i++) B(gx - gw / 2 + i * gw / 3, gy, zf + 0.095, 0.07, gh, 0.04, trim);
+      B(gx, gy + gh * 0.42, zf + 0.095, gw, 0.05, 0.04, trim);
+    }
+    const xDoor = w * 0.36;
+    door(xDoor, 0.12, zf, 0.44, Math.min(0.8, fh - 0.4), doorC);
+    const ay = 0.12 + fh * 0.93;
+    const awn = neon ? shade(era.awning || '#3f6a58', -0.72) : (era.awning || '#3f6a58');
+    B(gx, ay, zf + 0.17, gw + 0.2, 0.09, 0.36, awn);
+    B(gx, ay - 0.18, zf + 0.35, gw + 0.16, 0.24, 0.05, awn);
+
+    // sign board with block lettering
+    const sy = fh + 0.28;
+    const signC = neon ? shade(era.sign || '#ead9a8', -0.62) : (era.sign || '#ead9a8');
+    const signT = neon ? ((style.neonSigns && style.neonSigns[0]) || '#ff3fa4') : (era.signText || '#8f2f25');
+    B(0, sy, zf + 0.07, w * 0.86, 0.42, 0.12, trim);
+    B(0, sy, zf + 0.13, w * 0.82, 0.34, 0.06, signC);
+    if (!lite) for (let i = 0; i < 7; i++) {
+      if (i === 3) continue;
+      B(-w * 0.32 + i * w * 0.095, sy, zf + 0.17, w * 0.055, 0.2, 0.03, signT);
+    }
+    // second shopfront + sign on the side street, so the corner reads from both streets
+    {
+      const xs = -w / 2, swz = d * 0.66;
+      if (clay) {
+        m.cpanel(xs - 0.02, gy, 0, swz, gh, glassHex(2), -1, shade(wall, -0.35));
+        for (let i = 1; i < 3; i++) B(xs - 0.08, gy, -swz / 2 + i * swz / 3, 0.08, gh, 0.08, trim);
+      } else {
+        B(xs - 0.02, gy, 0, 0.07, gh + 0.12, swz + 0.14, trim);
+        B(xs - 0.055, gy, 0, 0.07, gh, swz, glassHex(2));
+        for (let i = 1; i < 3; i++) B(xs - 0.095, gy, -swz / 2 + i * swz / 3, 0.04, gh, 0.07, trim);
+        B(xs - 0.095, gy + gh * 0.42, 0, 0.04, 0.05, swz, trim);
+      }
+      B(xs - 0.17, ay, 0, 0.36, 0.09, swz + 0.2, awn);
+      B(xs - 0.35, ay - 0.18, 0, 0.05, 0.24, swz + 0.16, awn);
+      B(xs - 0.07, sy, 0, 0.12, 0.42, d * 0.86, trim);
+      B(xs - 0.13, sy, 0, 0.06, 0.34, d * 0.82, signC);
+      if (!lite) for (let i = 0; i < 7; i++) {
+        if (i === 3) continue;
+        B(xs - 0.17, sy, -d * 0.32 + i * d * 0.095, 0.03, 0.2, d * 0.055, signT);
+      }
+    }
+    for (let f = 1; f < floors; f++) {
+      const wy = f * fh + fh * 0.55;
+      for (const wx of [-w * 0.3, 0, w * 0.3]) fWin(wx, wy, zf, w * 0.2, fh * 0.46, glassHex(f * 3 + wx));
+      for (const s of [1, -1]) sWin(s, s * w / 2, wy, 0, 0.6, fh * 0.44, glassHex(9 + f));
+    }
+    B(0, H + 0.06, 0, w + 0.08, 0.12, d + 0.08, roofA);
+    B(0, H + 0.16, zf + 0.1, w + 0.26, 0.18, 0.24, trim);
+    B(0, H + 0.16, -zf - 0.1, w + 0.26, 0.18, 0.24, trim);
+    B(w / 2 + 0.1, H + 0.16, 0, 0.24, 0.18, d + 0.24, trim);
+    B(-w / 2 - 0.1, H + 0.16, 0, 0.24, 0.18, d + 0.24, trim);
+    B(0, H + 0.42, zf - 0.03, w, 0.34, 0.1, wall);
+    B(0, H + 0.42, -zf + 0.03, w, 0.34, 0.1, wall);
+    B(w / 2 - 0.03, H + 0.42, 0, 0.1, 0.34, d, wall);
+    B(-w / 2 + 0.03, H + 0.42, 0, 0.1, 0.34, d, wall);
+    if (!lite || clay) B(w * 0.18, H + 0.35, -d * 0.15, 0.7, 0.5, 0.7, wallAlt);
+    return;
+  }
+
+  // ---- church: stone nave with a steep front gable, tall windows, big door and
+  // a square bell tower with a spire and a cross
+  if (era.houseType === 'church') {
+    B(0, H / 2, 0, w, H, d, wall);
+    B(0, 0.16, 0, w + 0.12, 0.32, d + 0.12, trim);
+    const rise = 2.0;
+    gable(0, 0, w, d, H, rise, 0.4, roofA, roofB, true, wall);
+    fWin(0.25, H * 0.62, zf, 0.95, 1.2, glassHex(1));
+    B(0.25, H * 0.62 + 0.68, zf + 0.04, 0.62, 0.16, 0.08, trim);
+    fWin(0, H + 0.62, zf, 0.62, 0.62, glassHex(2));
+    door(0.2, 0.28, zf, 0.6, 1.05, doorC);
+    B(0.2, 0.14, zf + 0.5, 1.5, 0.28, 0.9, trim);
+    steps(0.2, zf + 0.96, 0.42, 3, 1.3, trim);
+    if (!lite) for (const s of [-1, 1]) for (const z of [-d * 0.3, 0, d * 0.3]) B(s * (w / 2 + 0.03), H * 0.45, z, 0.16, H * 0.9, 0.4, trim);
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) sWin(s, s * w / 2, H * 0.58, -d * 0.3 + i * d * 0.3, 0.5, 1.15, glassHex(10 + i));
+
+    // bell tower at the left front corner, standing proud of the front wall
+    const tx = -w / 2 + 0.78, tz = zf - 0.2, tw = 1.32, th = H + 2.7;
+    B(tx, th / 2, tz, tw, th, tw, wall);
+    B(tx, 0.16, tz, tw + 0.12, 0.32, tw + 0.12, trim);
+    B(tx, H * 0.98, tz, tw + 0.08, 0.1, tw + 0.08, trim);
+    B(tx, th - 0.05, tz, tw + 0.18, 0.16, tw + 0.18, trim);
+    B(tx, th - 0.6, tz + tw / 2 + 0.01, 0.5, 0.72, 0.08, neon ? shade(era.window, -0.6) : era.window);
+    B(tx - tw / 2 - 0.01, th - 0.6, tz, 0.08, 0.72, 0.5, neon ? shade(era.window, -0.6) : era.window);
+    door(tx, 0.24, tz + tw / 2, 0.4, 0.72, doorC);
+    if (clay) {
+      B(tx, th + 0.5, tz, tw * 0.7, 0.9, tw * 0.7, roofB);
+      B(tx, th + 1.05, tz, tw * 0.32, 0.8, tw * 0.32, roofB);
+    } else {
+      m.cone(tx, th + 0.06, tz, tw * 0.68, 2.0, 4, roofB);
+    }
+    const crossY = th + (clay ? 1.55 : 2.12);
+    B(tx, crossY + 0.35, tz, 0.08, 0.7, 0.08, trim);
+    B(tx, crossY + 0.46, tz, 0.36, 0.08, 0.08, trim);
+    B(w * 0.25, H + rise * 0.72, -d * 0.25, 0.3, 0.7, 0.3, trim);
+    return;
+  }
+
+  // ---- school: two-storey brick block with tall classroom windows, central
+  // stone entrance bay, steps, cupola and flagpole
+  if (era.houseType === 'school') {
+    B(0, H / 2, 0, w, H, d, wall);
+    B(0, 0.15, 0, w + 0.12, 0.3, d + 0.12, trim);
+    B(0, fh, 0, w + 0.06, 0.08, d + 0.06, trim);
+    const cols = 5, ew = 1.5, ez = zf + 0.22;
+    for (let f = 0; f < floors; f++) {
+      for (let c = 0; c < cols; c++) {
+        if (c === 2 && f === 0) continue;
+        const wx = -w / 2 + (c + 0.5) * (w / cols);
+        fWin(wx, f * fh + fh * 0.55, zf, w * 0.115, fh * 0.55, glassHex(f * 7 + c));
+      }
+      for (const s of [1, -1]) for (let c = 0; c < 3; c++) sWin(s, s * w / 2, f * fh + fh * 0.55, -d * 0.3 + c * d * 0.3, 0.65, fh * 0.5, glassHex(20 + f * 3 + c));
+    }
+    B(0, (fh + 0.5) / 2 + 0.1, ez, ew, fh + 0.9, 0.44, wallAlt);
+    B(0, fh + 0.58, ez + 0.02, ew + 0.18, 0.16, 0.5, trim);
+    B(0, 0.2, ez + 0.02, ew + 0.12, 0.4, 0.52, trim);
+    door(-0.3, 0.34, ez + 0.22, 0.42, 0.8, doorC);
+    door(0.3, 0.34, ez + 0.22, 0.42, 0.8, doorC);
+    B(0, 0.2, zf + 0.6, 2.1, 0.28, 0.8, trim);
+    steps(0, zf + 0.98, 0.34, 3, 1.9, trim);
+    B(0, fh + 1.0, ez + 0.06, ew * 0.8, 0.2, 0.12, trim);
+    B(0, H + 0.06, 0, w + 0.08, 0.12, d + 0.08, roofA);
+    B(0, H + 0.17, zf + 0.1, w + 0.28, 0.2, 0.24, trim);
+    B(0, H + 0.17, -zf - 0.1, w + 0.28, 0.2, 0.24, trim);
+    B(w / 2 + 0.1, H + 0.17, 0, 0.24, 0.2, d + 0.24, trim);
+    B(-w / 2 - 0.1, H + 0.17, 0, 0.24, 0.2, d + 0.24, trim);
+    B(0, H + 0.42, zf - 0.03, w, 0.34, 0.1, wall);
+    B(0, H + 0.42, -zf + 0.03, w, 0.34, 0.1, wall);
+    B(w / 2 - 0.03, H + 0.42, 0, 0.1, 0.34, d, wall);
+    B(-w / 2 + 0.03, H + 0.42, 0, 0.1, 0.34, d, wall);
+    if (!lite || clay) {
+      B(0, H + 0.9, 0, 1.1, 0.8, 1.1, wallAlt);
+      B(0, H + 1.36, 0, 1.3, 0.14, 1.3, trim);
+      B(0, H + 1.62, 0, 0.8, 0.4, 0.8, roofB);
+      B(0, H + 2.5, zf - 0.2, 0.06, 2.8, 0.06, trim);
+      B(0.3, H + 3.6, zf - 0.2, 0.55, 0.34, 0.04, neon ? shade(era.flag || '#8f2f25', -0.5) : (era.flag || '#8f2f25'));
+    }
+    return;
+  }
+
+  // Fallback: a plain brick box, so an unknown Chicago era still draws.
+  B(0, H / 2, 0, w, H, d, wall);
+  hipRoof(0, 0, w, d, H, 0.8, 0.36, roofA, roofB, 0.3);
+}
+
+// ---- street props ---------------------------------------------------------
+
+export function addCar(m, item, style) {
+  const clay = !!style.clay, lite = !!style.lowpoly, neon = !!style.neon;
+  const key = item.form || 'grey';
+  let base = CAR_COLORS[key] || CAR_COLORS.grey;
+  if (neon) base = shade(base, -0.72);
+  const dark = neon ? '#111218' : '#232527';
+  const glass = neon ? '#1a2230' : '#2c3942';
+  const chrome = neon ? '#3a3d42' : '#9a9b98';
+  const s = item.scale || 1;
+  m.origin(item.x, 0.02, item.z, item.rot || 0);
+  const B = (x, y, z, sx, sy, sz, hex) => {
+    if (clay) m.rbox(x, y, z, sx, sy, sz, hex, Math.min(0.07, Math.min(sx, sy, sz) * 0.25));
+    else m.box(x, y, z, sx, sy, sz, hex);
+  };
+  const L = 2.2 * s, W = 0.86 * s;
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(sx * (W / 2 - 0.02), 0.15, sz * L * 0.3, 0.12, 0.3, 0.42, dark);
+  B(0, 0.36, 0, W, 0.3, L, base);
+  B(0, 0.53, 0, W * 0.98, 0.1, L * 0.96, base);
+  B(0, 0.66, -L * 0.05, W * 0.8, 0.3, L * 0.46, base);
+  if (!lite) {
+    B(0, 0.68, L * 0.18, W * 0.72, 0.22, 0.05, glass);
+    B(0, 0.68, -L * 0.28, W * 0.7, 0.2, 0.05, glass);
+    for (const sx of [-1, 1]) B(sx * W * 0.4, 0.68, -L * 0.05, 0.045, 0.2, L * 0.36, glass);
+  } else {
+    B(0, 0.68, -L * 0.05, W * 0.82, 0.2, L * 0.44, glass);
+  }
+  B(0, 0.28, L / 2 + 0.02, W * 0.94, 0.12, 0.1, chrome);
+  B(0, 0.28, -L / 2 - 0.02, W * 0.94, 0.12, 0.1, chrome);
+  for (const sx of [-1, 1]) {
+    B(sx * W * 0.3, 0.42, L / 2 + 0.02, W * 0.2, 0.1, 0.06, neon ? '#ffe6b0' : '#f1e3b0');
+    B(sx * W * 0.3, 0.42, -L / 2 - 0.02, W * 0.2, 0.1, 0.06, neon ? '#ff5a3a' : '#8f2b24');
+  }
+  m.origin(0, 0, 0, 0);
+}
+
+export function addTrack(m, item, style) {
+  const clay = !!style.clay, lite = !!style.lowpoly, neon = !!style.neon;
+  const s = item.scale || 1;
+  const L = 7.5 * s;
+  const ballast = neon ? '#17191c' : '#4b4a45';
+  const tie = neon ? '#14110e' : '#3e3228';
+  const rail = neon ? '#3b4047' : '#7c8084';
+  m.origin(item.x, 0.02, item.z, item.rot || 0);
+  const B = (x, y, z, sx, sy, sz, hex) => {
+    if (clay) m.rbox(x, y, z, sx, sy, sz, hex, 0.03);
+    else m.box(x, y, z, sx, sy, sz, hex);
+  };
+  B(0, 0.035, 0, 1.5, 0.07, L + 0.4, ballast);
+  if (lite || clay) B(0, 0.075, 0, 1.1, 0.04, L, tie);
+  else {
+    const n = Math.max(2, Math.floor((L + 0.2) / 0.55));
+    for (let i = 0; i < n; i++) B(0, 0.075, -(L + 0.2) / 2 + (i + 0.5) * ((L + 0.2) / n), 1.2, 0.045, 0.16, tie);
+  }
+  for (const sx of [-1, 1]) B(sx * 0.36, 0.115, 0, 0.055, 0.05, L, rail);
+  m.origin(0, 0, 0, 0);
+}
+
+export function addPlatform(m, item, style) {
+  const clay = !!style.clay, lite = !!style.lowpoly, neon = !!style.neon;
+  const s = item.scale || 1;
+  const L = 6.4 * s;
+  const conc = neon ? '#2c3035' : '#8d8f8c';
+  const concD = neon ? '#1f2327' : '#6e716e';
+  const roofC = neon ? '#1d2723' : '#3d5a4f';
+  const trim = neon ? '#4a4135' : '#d6c8a8';
+  const blue = neon ? '#39b9df' : '#2f5a7d';
+  const white = neon ? '#ffe6b0' : '#efe9da';
+  m.origin(item.x, 0.02, item.z, item.rot || 0);
+  const B = (x, y, z, sx, sy, sz, hex) => {
+    if (clay) m.rbox(x, y, z, sx, sy, sz, hex, Math.min(0.08, Math.min(sx, sy, sz) * 0.22));
+    else m.box(x, y, z, sx, sy, sz, hex);
+  };
+  // concrete platform, dark top and a yellow line on the track edge
+  B(0, 0.09, 0, 1.25, 0.18, L, conc);
+  B(0, 0.185, 0, 1.25, 0.02, L, concD);
+  B(-0.52, 0.19, 0, 0.12, 0.02, L, neon ? '#7a6420' : '#d8b23a');
+  // canopy posts and roof
+  const cl = L * 0.72, postX = 0.42;
+  const posts = Math.max(2, Math.round(cl / 1.6));
+  for (let i = 0; i < posts; i++) B(postX, 0.7, -cl / 2 + (i / (posts - 1)) * cl, 0.1, 1.06, 0.1, trim);
+  B(0.1, 1.28, 0, 1.5, 0.1, cl + 0.4, roofC);
+  B(0.1, 1.22, 0, 1.36, 0.08, cl + 0.3, trim);
+  if (!lite) {
+    // station sign with block lettering at the street end
+    const sz = L / 2 - 0.25;
+    B(0.1, 0.86, sz, 0.08, 0.96, 0.08, trim);
+    B(0.1, 0.45, sz, 0.08, 0.5, 0.08, trim);
+    B(0.1, 1.12, sz + 0.06, 1.05, 0.42, 0.1, white);
+    B(0.1, 1.12, sz + 0.115, 1.0, 0.36, 0.04, blue);
+    for (let i = 0; i < 5; i++) B(-0.22 + i * 0.16, 1.12, sz + 0.145, 0.075, 0.18, 0.03, white);
+    B(0.1, 1.05, cl / 2 - 0.02, 0.85, 0.24, 0.07, white);
+    B(0.1, 1.05, cl / 2 + 0.025, 0.8, 0.19, 0.03, blue);
+    B(0.32, 0.42, 0.6, 0.28, 0.09, 1.0, trim);
+    B(0.45, 0.56, 0.6, 0.08, 0.3, 1.0, trim);
+  }
+  B(0.34, 0.33, -L / 2 + 0.5, 0.28, 0.3, 0.28, concD);
+  m.origin(0, 0, 0, 0);
+}

@@ -194,6 +194,46 @@ export const ERAS = [
 
 export const ERA_BY_ID = Object.fromEntries(ERAS.map((e) => [e.id, e]));
 
+// Chicago neighbourhood houses, corner store, church and school used only by the
+// Beverly map. They live beside the nine build eras (not in ERAS), so the Build
+// dropdown and the 13 tools keep the same list. roofType maps their roof height
+// to the existing baked-light roof rises: flat/parapet -> falseFront, low hip ->
+// curvedHipLow, gable -> steepGable, big hip -> curvedHip.
+const BEVERLY_ERAS = [
+  { id: 'chi_bungalow', wall: '#9a4f36', wall2: '#7c3c2b', trim: '#d8cdb8', roof: '#4b4d4a', roof2: '#3a3c39', window: '#26323a', door: '#3d2b20',
+    houseType: 'bungalow', shop: false, roofType: 'curvedHipLow', windowType: 'band', floorH: 1.30, w: 0.84, d: 1.45 },
+  { id: 'chi_bungalow_tan', wall: '#b18b63', wall2: '#93714f', trim: '#e0d8c6', roof: '#52504a', roof2: '#3f3d38', window: '#26323a', door: '#3d2b20',
+    houseType: 'bungalow', shop: false, roofType: 'curvedHipLow', windowType: 'band', floorH: 1.30, w: 0.84, d: 1.45 },
+  { id: 'chi_twflat', wall: '#8f4a36', wall2: '#733a2a', trim: '#d5c4aa', roof: '#454744', roof2: '#343633', window: '#26323a', door: '#3d2b20',
+    houseType: 'twflat', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.24, w: 0.84, d: 1.55 },
+  { id: 'chi_twflat_grey', wall: '#a7a296', wall2: '#8c877c', trim: '#c8c2b3', roof: '#4b4d4b', roof2: '#393b39', window: '#26323a', door: '#3d2b20',
+    houseType: 'twflat', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.24, w: 0.84, d: 1.55 },
+  { id: 'chi_greystone', wall: '#aaa69b', wall2: '#908c82', trim: '#cfc9ba', roof: '#4b4d4c', roof2: '#393b3a', window: '#26323a', door: '#3d2b20',
+    houseType: 'greystone', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.22, w: 0.88, d: 1.60 },
+  { id: 'chi_cottage_stucco', wall: '#d8d2c2', wall2: '#bdb6a4', trim: '#67584a', stone: '#8f8c82', roof: '#565049', roof2: '#423d37', window: '#26323a', door: '#4d3626',
+    houseType: 'cottage', gable: 'front', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.12, w: 0.78, d: 1.32 },
+  { id: 'chi_cottage_frame', wall: '#8d9a8a', wall2: '#7a8776', trim: '#e6e0d0', stone: '#8f8c82', roof: '#4d4f4a', roof2: '#3b3c38', window: '#26323a', door: '#3f2d20',
+    houseType: 'cottage', gable: 'side', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.12, w: 0.80, d: 1.34 },
+  { id: 'chi_cottage_brick', wall: '#8b5340', wall2: '#714132', trim: '#ddd3bd', stone: '#89867d', roof: '#4f4d48', roof2: '#3b3a35', window: '#26323a', door: '#3b2a1f',
+    houseType: 'cottage', gable: 'front', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.12, w: 0.78, d: 1.32 },
+  { id: 'chi_ridge_gable', wall: '#964f3b', wall2: '#7d3f2e', trim: '#e0d6c0', stone: '#938f83', roof: '#4f4b46', roof2: '#3c3935', window: '#26323a', door: '#3d2b20',
+    houseType: 'ridge', style: 'gable', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.28, w: 1.10, d: 1.72 },
+  { id: 'chi_ridge_hip', wall: '#b0a99a', wall2: '#968f80', trim: '#e3dbc8', stone: '#928f85', roof: '#4d4d49', roof2: '#3a3a37', window: '#26323a', door: '#3d2b20',
+    houseType: 'ridge', style: 'hip', shop: false, roofType: 'curvedHip', windowType: 'band', floorH: 1.30, w: 1.14, d: 1.78 },
+  { id: 'chi_ridge_tower', wall: '#9a523c', wall2: '#82412f', trim: '#e0d6c0', stone: '#938f83', roof: '#4d4a45', roof2: '#393734', window: '#26323a', door: '#3d2b20',
+    houseType: 'ridge', style: 'tower', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.26, w: 1.14, d: 1.78 },
+  { id: 'chi_ridge_stucco', wall: '#cfc7b4', wall2: '#b6ae99', trim: '#6f6354', stone: '#8f8c82', roof: '#4b4c47', roof2: '#393a36', window: '#26323a', door: '#4a3323',
+    houseType: 'ridge', style: 'hip', shop: false, roofType: 'curvedHip', windowType: 'band', floorH: 1.30, w: 1.12, d: 1.74 },
+  { id: 'chi_store', wall: '#8a4d39', wall2: '#713d2d', trim: '#e2d7bd', roof: '#454744', roof2: '#343633', window: '#26323a', door: '#33251c',
+    awning: '#3f6a58', sign: '#ead9a8', signText: '#8f2f25',
+    houseType: 'store', shop: true, roofType: 'falseFront', windowType: 'band', floorH: 1.28, w: 1.10, d: 1.52 },
+  { id: 'chi_church', wall: '#9b9283', wall2: '#847b6d', trim: '#cfc6b4', stone: '#8f897d', roof: '#4d4b48', roof2: '#363533', window: '#2a3340', door: '#4b3323',
+    houseType: 'church', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.60, w: 1.72, d: 2.85 },
+  { id: 'chi_school', wall: '#8f4a37', wall2: '#763b2c', trim: '#d6cab3', stone: '#938f83', roof: '#4a4c49', roof2: '#383a37', window: '#29343b', door: '#3b2a20',
+    flag: '#8f2f25', houseType: 'school', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.40, w: 2.25, d: 1.95 },
+];
+for (const e of BEVERLY_ERAS) ERA_BY_ID[e.id] = e;
+
 // ---- small colour helpers -------------------------------------------------
 
 function parse(hex) {

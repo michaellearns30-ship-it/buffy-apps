@@ -4,6 +4,7 @@
 import * as THREE from './vendor/three.module.js';
 import { ART, styleColour, hexToRgb01 } from './art.js';
 import { Mesh, addBuilding, addTree, addBush, addRock, addLamp, addBench, addWallSegment, addSnow, fenceLayout, addFencePost, addFencePanel, TREE_FORMS, TREE_SIZE } from './shapes.js';
+import { addCar, addPlatform, addTrack } from './chicago.js';
 import { N, WORLD, CELL, HALF, SURF, eraOf } from './world.js';
 import { BAKE_SIZE, decodeBake } from './light.js';
 
@@ -693,6 +694,9 @@ float cNoise(vec2 p) {
       else if (it.kind === 'rock') stamp(it.x + 0.24, it.z + 0.2, 0.85 * sc, 0.8);
       else if (it.kind === 'lamp') stamp(it.x + 0.24, it.z + 0.2, 0.68, 0.75);
       else if (it.kind === 'bench') stamp(it.x + 0.24, it.z + 0.2, 0.95, 0.75);
+      else if (it.kind === 'car') stamp(it.x + 0.2, it.z + 0.15, 1.45 * sc, 0.78);
+      else if (it.kind === 'platform') stamp(it.x + 0.3, it.z + 0.3, 2.4 * sc, 0.7);
+      else if (it.kind === 'track') stamp(it.x + 0.1, it.z + 0.1, 1.5 * sc, 0.4);
     }
     for (const [key] of tile.walls) {
       const [x, z] = tile.cellCenter(key % N, Math.floor(key / N));
@@ -730,6 +734,7 @@ float cNoise(vec2 p) {
     const signs = this.style.neonSigns || ['#ff3fa4', '#39e6ff', '#ffb43f'];
     for (const it of tile.items) {
       if (it.kind === 'lamp') add(it.x, it.z, 2.6, 2.6, '#ffc27a', 0.95);
+      else if (it.kind === 'platform') add(it.x, it.z, 2.2, 2.8, '#ffc27a', 0.55);
       else if (it.kind === 'build') {
         const sc = signs[Math.abs(Math.floor(it.seed || 0)) % signs.length];
         add(it.x, it.z - 3.4, 1.2, 4.6, sc, 0.72);
@@ -767,6 +772,9 @@ float cNoise(vec2 p) {
       else if (it.kind === 'rock') addRock(m, it, style);
       else if (it.kind === 'lamp') addLamp(m, it, style);
       else if (it.kind === 'bench') addBench(m, it, style);
+      else if (it.kind === 'car') addCar(m, it, style);
+      else if (it.kind === 'platform') addPlatform(m, it, style);
+      else if (it.kind === 'track') addTrack(m, it, style);
     }
     // Walls: a band of wall cells across the wall is one strip. The first cell
     // of the band draws it. A strip two or more cells wide over water or road
