@@ -80,6 +80,32 @@ select {
 .actions .big { flex: 1; background: #ffd08a; color: #22190c; border-color: #ffd08a; font-size: 15px; }
 .actions .big.cam { background: #8fc9e8; border-color: #8fc9e8; }
 
+/* Walk mode: the build tools pause and hide, the walk controls show. */
+body.walking .panel, body.walking .tools, body.walking #hint { display: none; }
+body.walking #mode, body.walking #undo, body.walking #redo { display: none; }
+body.walking .actions { margin-top: auto; }
+body.walking #walk { flex: 1; background: #8fc9e8; border-color: #8fc9e8; color: #102029; font-size: 15px; }
+#walkUi { position: fixed; inset: 0; pointer-events: none; z-index: 12; }
+#walkUi[hidden] { display: none; }
+body.hide-all #walkUi { display: none; }
+#stick {
+  position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: calc(92px + env(safe-area-inset-bottom));
+  width: 132px; height: 132px; border-radius: 50%;
+  background: rgba(12,18,21,.42); border: 2px solid rgba(255,255,255,.3);
+  pointer-events: auto; touch-action: none;
+}
+#stickKnob {
+  position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px;
+  border-radius: 50%; background: rgba(231,238,242,.88); box-shadow: 0 1px 4px rgba(0,0,0,.45);
+}
+#runBtn {
+  position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: calc(92px + env(safe-area-inset-bottom));
+  width: 92px; height: 92px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.3); background: rgba(12,18,21,.55); color: #e7eef2;
+  font-size: 15px; font-weight: 700; pointer-events: auto; touch-action: none;
+}
+#runBtn.on { background: #ffd08a; color: #22190c; border-color: #ffd08a; }
+
 .foot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 5px 2px 2px; line-height: 1.25; }
 .notice { font-size: 10.5px; color: #a5b6bd; }
 .stat { font-size: 10px; color: #9fb0b8; font-variant-numeric: tabular-nums; opacity: .85; white-space: nowrap; }

@@ -87,6 +87,7 @@
 
   <div class="actions">
     <button class="big" id="mode">Paint</button>
+    <button id="walk" aria-label="Walk" aria-pressed="false">Walk</button>
     <button id="undo" aria-label="Undo">Undo</button>
     <button id="redo" aria-label="Redo">Redo</button>
     <button id="menuBtn" aria-label="Menu">Menu</button>
@@ -96,6 +97,11 @@
     <span class="notice">You are responsible for what you make and share.</span>
     <span class="stat" id="stat">-- ms</span>
   </div>
+</div>
+
+<div id="walkUi" hidden>
+  <div id="stick" aria-label="Move"><i id="stickKnob"></i></div>
+  <button id="runBtn" aria-label="Hold to run">Run</button>
 </div>
 
 <div class="sheet" id="sheet" hidden>

@@ -4,17 +4,20 @@
 import { View } from './view.js';
 import { World, TOOLS, SURF, CELL, isItemTool } from './world.js';
 import { ERAS, STYLES, STYLE_LABEL } from './art.js';
+import { Player } from './player.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
 const view = new View(canvas);
 const world = new World();
 world.smallIsland();
+const player = new Player(view);
 
 const state = {
   style: 'greywater',
   tool: 'grass',
   mode: 'paint',            // paint | camera
+  walking: false,           // Walk mode: build tools paused, player body on the ground
   roadSurf: SURF.CEMENT,
   wallKind: 'wall',
   wallWidth: 1,             // wall strip width in wall cells (1 to 6)
@@ -154,6 +157,7 @@ const pointers = new Map();
 let stroke = null;
 let gesture = null;
 let mouseOrbit = null;
+let lookDrag = null;
 
 function ndc(ev) {
   const r = canvas.getBoundingClientRect();
@@ -319,12 +323,17 @@ function onDown(ev) {
   // Right mouse drag spins the world, like two fingers on a phone.
   if (ev.pointerType === 'mouse' && ev.button === 2) {
     canvas.setPointerCapture?.(ev.pointerId);
-    mouseOrbit = { x: ev.clientX, y: ev.clientY };
+    mouseOrbit = { x: ev.clientX, y: ev.clientY, walk: state.walking };
     return;
   }
   if (ev.pointerType === 'mouse' && ev.button !== 0) return;
   canvas.setPointerCapture?.(ev.pointerId);
   pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (state.walking) {
+    // Walk mode: a finger drag turns the camera; it never places objects.
+    if (pointers.size === 1) lookDrag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+    return;
+  }
   if (pointers.size === 2) { beginGesture(); return; }
   if (pointers.size > 2) return;
 
@@ -347,8 +356,10 @@ function onDown(ev) {
 
 function onMove(ev) {
   if (mouseOrbit) {
-    view.orbit(ev.clientX - mouseOrbit.x, ev.clientY - mouseOrbit.y);
-    mouseOrbit = { x: ev.clientX, y: ev.clientY };
+    const dx = ev.clientX - mouseOrbit.x, dy = ev.clientY - mouseOrbit.y;
+    if (mouseOrbit.walk) view.walkLook(dx, dy);
+    else view.orbit(dx, dy);
+    mouseOrbit = { x: ev.clientX, y: ev.clientY, walk: mouseOrbit.walk };
     return;
   }
   const prev = pointers.get(ev.pointerId);
@@ -357,6 +368,11 @@ function onMove(ev) {
   const dy = ev.clientY - prev.y;
   prev.x = ev.clientX; prev.y = ev.clientY;
   pointers.set(ev.pointerId, prev);
+
+  if (state.walking) {
+    if (lookDrag && ev.pointerId === lookDrag.id) view.walkLook(dx, dy);
+    return;
+  }
 
   if (pointers.size >= 2) {
     if (!gesture) beginGesture();
@@ -422,6 +438,7 @@ function onMove(ev) {
 
 function onUp(ev) {
   if (ev.button === 2) mouseOrbit = null;
+  if (lookDrag && ev.pointerId === lookDrag.id) lookDrag = null;
   pointers.delete(ev.pointerId);
   if (pointers.size < 2) gesture = null;
   if (pointers.size === 0) endStroke();
@@ -432,6 +449,117 @@ canvas.addEventListener('pointermove', onMove);
 canvas.addEventListener('pointerup', onUp);
 canvas.addEventListener('pointercancel', onUp);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---- Walk mode -----------------------------------------------------------
+// One button switches between building and walking. Switching only moves the
+// camera and the body; the map and the save data are never touched.
+let savedCam = null;
+const WALK_KEYS = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
+const keys = new Set();
+let runHeld = false;
+const stickVec = { x: 0, y: 0 };
+
+function setWalk(on) {
+  on = !!on;
+  if (on === state.walking) return;
+  endStroke();
+  pointers.clear();
+  gesture = null;
+  mouseOrbit = null;
+  lookDrag = null;
+  keys.clear();
+  runHeld = false;
+  stickVec.x = 0; stickVec.y = 0;
+  $('stickKnob').style.transform = 'translate(0px, 0px)';
+  $('runBtn').classList.remove('on');
+  state.walking = on;
+  document.body.classList.toggle('walking', on);
+  $('walk').setAttribute('aria-pressed', String(on));
+  $('walkUi').hidden = !on;
+  $('hint').classList.remove('on');
+  if (on) {
+    savedCam = { x: view.target.x, z: view.target.z, theta: view.theta, phi: view.phi, dist: view.dist };
+    const px = savedCam.x, pz = savedCam.z;
+    const dir = view.theta + Math.PI; // the way the build camera looks
+    player.place(px, pz, dir);
+    view.walkCam.yaw = dir;
+    view.walkCam.el = 0.3;
+    view.follow = player;
+    view.target.set(px, 0, pz);
+  } else {
+    view.follow = null;
+    player.hide();
+    if (savedCam) {
+      view.target.set(savedCam.x, 0, savedCam.z);
+      view.theta = savedCam.theta;
+      view.phi = savedCam.phi;
+      view.dist = savedCam.dist;
+      savedCam = null;
+    }
+    view.clampTarget();
+  }
+  view.grassDirty = true;
+  view.farDirty = true;
+}
+
+window.addEventListener('keydown', (e) => {
+  const tag = e.target && e.target.tagName;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (state.walking) keys.add('run'); return; }
+  if (!state.walking) return;
+  const k = WALK_KEYS[e.code];
+  if (k) { keys.add(k); e.preventDefault(); }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.delete('run');
+  const k = WALK_KEYS[e.code];
+  if (k) keys.delete(k);
+});
+window.addEventListener('blur', () => keys.clear());
+
+// thumb stick: move in the way the camera looks
+const stickEl = $('stick'), knobEl = $('stickKnob');
+let stickId = null;
+function readStick(ev) {
+  const r = stickEl.getBoundingClientRect();
+  let dx = ev.clientX - (r.left + r.width / 2);
+  let dy = ev.clientY - (r.top + r.height / 2);
+  const max = r.width * 0.34;
+  const len = Math.hypot(dx, dy);
+  if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+  stickVec.x = dx / max;
+  stickVec.y = -dy / max;
+  knobEl.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+}
+stickEl.addEventListener('pointerdown', (e) => {
+  if (!state.walking) return;
+  e.preventDefault();
+  stickId = e.pointerId;
+  stickEl.setPointerCapture?.(e.pointerId);
+  readStick(e);
+});
+stickEl.addEventListener('pointermove', (e) => { if (e.pointerId !== stickId) return; readStick(e); });
+const stickUp = (e) => {
+  if (e.pointerId !== stickId) return;
+  stickId = null;
+  stickVec.x = 0; stickVec.y = 0;
+  knobEl.style.transform = 'translate(0px, 0px)';
+};
+stickEl.addEventListener('pointerup', stickUp);
+stickEl.addEventListener('pointercancel', stickUp);
+
+// Run button: hold to run, release to walk
+const runEl = $('runBtn');
+runEl.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  runHeld = true;
+  runEl.classList.add('on');
+  runEl.setPointerCapture?.(e.pointerId);
+});
+const runUp = () => { runHeld = false; runEl.classList.remove('on'); };
+runEl.addEventListener('pointerup', runUp);
+runEl.addEventListener('pointercancel', runUp);
+runEl.addEventListener('lostpointercapture', runUp);
 
 // ---- world actions -------------------------------------------------------
 function afterWorldChange() {
@@ -617,6 +745,7 @@ $('applyEra').addEventListener('click', () => {
   toast(n ? `Restyled ${n} buildings` : 'No buildings yet');
 });
 $('mode').addEventListener('click', () => setMode(state.mode === 'paint' ? 'camera' : 'paint'));
+$('walk').addEventListener('click', () => setWalk(!state.walking));
 $('undo').addEventListener('click', () => {
   if (world.undo()) afterWorldChange();
 });
@@ -650,6 +779,16 @@ let hudTimer = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  if (state.walking) {
+    let mx = 0, my = 0;
+    if (keys.has('r')) mx += 1;
+    if (keys.has('l')) mx -= 1;
+    if (keys.has('f')) my += 1;
+    if (keys.has('b')) my -= 1;
+    if (Math.hypot(stickVec.x, stickVec.y) > 0.12) { mx += stickVec.x; my += stickVec.y; }
+    player.update(dt, { x: mx, y: my }, view.walkCam.yaw, runHeld || keys.has('run'));
+    view.target.set(player.pos.x, 0, player.pos.z);
+  }
   view.render(world, dt);
   state.frameTimes.push(now);
   if (state.frameTimes.length > 240) state.frameTimes.shift();
@@ -703,4 +842,15 @@ window.studio = {
   setLoadRadius: (r) => { view.loadRadius = r; view.dirty = true; },
   tileKeys: () => [...world.tiles.keys()],
   loadedKeys: () => [...view.tileViews.keys()],
+  player,
+  setWalk,
+  walking: () => state.walking,
+  playerState: () => ({
+    walking: state.walking, kind: player.kind, loaded: player.loaded, clips: player.clipNames,
+    x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, speed: player.speed,
+    running: player.running, phase: player.phase, visible: player.group.visible, tris: player.tris,
+    meshes: player.meshes ? player.meshes.length : 0,
+    cam: { x: view.camera.position.x, y: view.camera.position.y, z: view.camera.position.z, yaw: view.walkCam.yaw, el: view.walkCam.el },
+    target: [view.target.x, view.target.z],
+  }),
 };

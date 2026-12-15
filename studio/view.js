@@ -367,8 +367,19 @@ export class View {
     this.builtAt = new THREE.Vector3(0, 0, 0);
     this.quality = 1;
 
+    // Walk mode: the camera follows a body from behind, over the shoulder.
+    // follow is the body object (null when building); walkCam holds the view.
+    this.follow = null;
+    this.walkCam = { yaw: Math.PI, el: 0.3, dist: 4.2, shoulder: 0.24 };
+    this.playerMeshes = [];
+
     this.setStyle('greywater');
     this.resize();
+  }
+
+  setPlayerMeshes(meshes) {
+    this.playerMeshes = meshes || [];
+    this.applyShadows();
   }
 
   resize() {
@@ -463,6 +474,13 @@ export class View {
       if (tv.solid) {
         tv.solid.castShadow = on;
         tv.solid.receiveShadow = on;
+      }
+    }
+    for (const m of this.playerMeshes) {
+      if (m && m.material) {
+        m.castShadow = on;
+        m.receiveShadow = false;
+        m.material.needsUpdate = true;
       }
     }
   }
@@ -1389,14 +1407,38 @@ void main() {
 
   // ---- camera ------------------------------------------------------------
   updateCamera() {
-    const sp = Math.sin(this.phi), cp = Math.cos(this.phi);
-    this.camera.position.set(
-      this.target.x + this.dist * sp * Math.sin(this.theta),
-      this.target.y + this.dist * cp,
-      this.target.z + this.dist * sp * Math.cos(this.theta),
-    );
-    if (this.camera.position.y < 1.2) this.camera.position.y = 1.2;
-    this.camera.lookAt(this.target);
+    if (this.follow) {
+      // behind and low, over the shoulder of the walking body
+      const wc = this.walkCam;
+      const px = this.target.x, pz = this.target.z;
+      const fx = Math.sin(wc.yaw), fz = Math.cos(wc.yaw);
+      const rx = -fz, rz = fx;
+      const hor = wc.dist * Math.cos(wc.el);
+      let cx = px - fx * hor + rx * wc.shoulder;
+      let cz = pz - fz * hor + rz * wc.shoulder;
+      let cy = 1.52 + wc.dist * Math.sin(wc.el);
+      // never under the ground
+      if (cy < 0.35) cy = 0.35;
+      // never inside the body
+      const bx = cx - px, bz = cz - pz;
+      const bd = Math.hypot(bx, bz);
+      if (cy < 1.9 && bd < 1.2) {
+        const k = 1.2 / Math.max(bd, 0.001);
+        cx = px + bx * k;
+        cz = pz + bz * k;
+      }
+      this.camera.position.set(cx, cy, cz);
+      this.camera.lookAt(px + rx * wc.shoulder + fx * 2.0, 1.15, pz + rz * wc.shoulder + fz * 2.0);
+    } else {
+      const sp = Math.sin(this.phi), cp = Math.cos(this.phi);
+      this.camera.position.set(
+        this.target.x + this.dist * sp * Math.sin(this.theta),
+        this.target.y + this.dist * cp,
+        this.target.z + this.dist * sp * Math.cos(this.theta),
+      );
+      if (this.camera.position.y < 1.2) this.camera.position.y = 1.2;
+      this.camera.lookAt(this.target);
+    }
     // keep the one shadow light tight around the view
     this.sun.position.set(this.target.x - 12, 24, this.target.z + 10);
     this.sun.target.position.copy(this.target);
@@ -1405,6 +1447,12 @@ void main() {
     this.fill.position.set(this.target.x + 13, 17, this.target.z - 12);
     this.fill.target.position.copy(this.target);
     this.fill.target.updateMatrixWorld();
+  }
+
+  // Drag on empty screen in Walk mode: turn the view around the body.
+  walkLook(dx, dy) {
+    this.walkCam.yaw -= dx * 0.0052;
+    this.walkCam.el = Math.max(-0.3, Math.min(1.05, this.walkCam.el + dy * 0.0042));
   }
 
   orbit(dx, dy) {
