@@ -1,0 +1,2293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0b0f14">
+<meta name="color-scheme" content="dark">
+<title>Pocket Editor</title>
+<style>
+:root {
+  --bg: #0b0f14;
+  --surface: #111923;
+  --surface-2: #192431;
+  --surface-3: #223040;
+  --line: #2a394b;
+  --line-soft: #1b2836;
+  --ink: #edf3f9;
+  --muted: #a0b0c1;
+  --faint: #8192a4;
+  --amber: #ffb454;
+  --amber-soft: rgba(255, 180, 84, .13);
+  --green: #3ddc84;
+  --green-dark: #052313;
+  --blue: #7cc4ff;
+  --red: #ff8a8a;
+  --red-soft: rgba(255, 122, 122, .12);
+  --editor-bg: #0c1118;
+  --editor-line: #1a2634;
+  --gutter-w: 46px;
+  --ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 16px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+button:disabled { cursor: default; }
+input { font: inherit; }
+svg { display: block; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+code {
+  font-family: var(--mono);
+  font-size: .92em;
+  background: rgba(255, 255, 255, .07);
+  border-radius: 5px;
+  padding: 1px 4px;
+  color: #f3f6fa;
+}
+.spinner {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 255, 255, .16);
+  border-top-color: var(--amber);
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Boot */
+.boot {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* Setup */
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background:
+    radial-gradient(880px 480px at 88% -8%, rgba(255, 180, 84, .13), transparent 62%),
+    radial-gradient(700px 420px at -10% 30%, rgba(124, 196, 255, .07), transparent 60%),
+    var(--bg);
+}
+.gate-inner {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: calc(18px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom));
+}
+.brand-row { display: flex; align-items: center; gap: 11px; margin-bottom: 20px; }
+.brand-mark { width: 34px; height: 34px; flex: none; }
+.brand-mark.lg { width: 42px; height: 42px; }
+.brand-kicker { font-size: 15px; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; }
+.brand-repo { margin-top: 2px; font-size: 12.5px; color: var(--muted); word-break: break-all; line-height: 1.35; }
+.hero h1 { margin: 0 0 8px; font-size: 29px; line-height: 1.12; letter-spacing: -.025em; font-weight: 750; }
+.hero p { margin: 0 0 16px; max-width: 38ch; color: var(--muted); font-size: 15.5px; line-height: 1.5; }
+.card {
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(24, 34, 47, .95), rgba(17, 24, 33, .96));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .16);
+}
+.card h2 { margin: 0 0 10px; font-size: 17px; letter-spacing: -.01em; }
+.steps { list-style: none; counter-reset: step; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.steps li { counter-increment: step; position: relative; padding-left: 32px; color: #d6e0ea; font-size: 14.5px; line-height: 1.45; }
+.steps li::before {
+  content: counter(step);
+  position: absolute; left: 0; top: 1px;
+  width: 22px; height: 22px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 180, 84, .3);
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 12px; font-weight: 700;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: filter .12s ease, background-color .12s ease, transform .08s ease;
+}
+.btn:active:not(:disabled) { transform: translateY(1px); filter: brightness(.95); }
+.btn:disabled { opacity: .5; }
+.btn.primary { background: var(--amber); color: #261600; font-weight: 700; }
+.btn.secondary { background: var(--surface-2); border-color: var(--line); color: var(--ink); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.btn.danger-soft { background: rgba(255, 122, 122, .09); border-color: rgba(255, 122, 122, .34); color: #ffb4b4; }
+.btn.link-btn { width: 100%; min-height: 48px; border-color: rgba(255, 180, 84, .35); background: var(--amber-soft); color: var(--amber); font-weight: 700; }
+.btn.link-btn svg { width: 15px; height: 15px; }
+.btn.block { width: 100%; min-height: 54px; }
+.fine { margin: 10px 0 0; color: var(--faint); font-size: 12px; line-height: 1.45; }
+.field-label { display: block; margin: 0 0 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.text-input {
+  width: 100%;
+  height: 52px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #0b1118;
+  color: var(--ink);
+  font-size: 16px;
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.text-input::placeholder { color: var(--faint); opacity: 1; }
+.text-input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(124, 196, 255, .16); }
+.text-input:disabled { opacity: .6; }
+.token-wrap { position: relative; display: flex; }
+#tokenInput { padding-right: 74px; font-family: var(--mono); font-size: 15px; }
+.show-token-btn {
+  position: absolute;
+  top: 4px; right: 5px;
+  height: 44px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.show-token-btn:active { background: var(--surface-2); color: var(--ink); }
+.form-error {
+  margin: 0 0 12px;
+  padding: 11px 12px;
+  border: 1px solid rgba(255, 122, 122, .32);
+  border-radius: 12px;
+  background: var(--red-soft);
+  color: #ffc4c4;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+#tokenForm .btn.block { margin-top: 12px; }
+.saved-panel { display: flex; flex-direction: column; gap: 9px; }
+.saved-panel .btn { width: 100%; min-height: 50px; }
+.privacy { display: flex; align-items: flex-start; gap: 9px; margin: 4px 2px 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.privacy svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--green); }
+.storage-note { margin: 10px 0 0; color: #ffd79f; font-size: 12.5px; line-height: 1.45; }
+
+/* App shell */
+#appView {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(700px 280px at 100% -10%, rgba(255, 180, 84, .07), transparent 65%),
+    var(--bg);
+}
+.screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.appbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 60px;
+  padding: calc(8px + env(safe-area-inset-top)) 10px 8px;
+  border-bottom: 1px solid var(--line-soft);
+  background: rgba(11, 15, 20, .94);
+}
+.brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding-left: 2px; }
+.app-name { font-size: 16px; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; }
+.repo-line { margin-top: 1px; color: var(--muted); font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn {
+  width: 44px; height: 44px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+}
+.icon-btn svg { width: 22px; height: 22px; }
+.icon-btn:active:not(:disabled) { background: var(--surface-2); }
+.icon-btn:disabled { color: var(--faint); opacity: .5; }
+
+/* File list */
+.pathbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px 4px 4px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--surface);
+}
+.breadcrumbs {
+  flex: 1; min-width: 0;
+  display: flex; align-items: center; gap: 1px;
+  height: 44px;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+.breadcrumbs::-webkit-scrollbar { display: none; }
+.crumb {
+  flex: none;
+  max-width: 190px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crumb[aria-current="page"] { color: var(--ink); background: var(--surface-2); }
+.crumb:active { color: var(--ink); }
+.crumb-sep { flex: none; color: var(--faint); font-size: 13px; }
+.changed-chip {
+  flex: none;
+  margin-left: 4px;
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 180, 84, .28);
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.list {
+  flex: 1; min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 6px 10px calc(20px + env(safe-area-inset-bottom));
+}
+.list-note { padding: 10px 8px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  margin: 2px 0;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  text-align: left;
+  box-shadow: inset 0 -1px 0 var(--line-soft);
+}
+.row:active { background: var(--surface-2); border-color: var(--line); box-shadow: none; }
+.row-icon {
+  width: 40px; height: 40px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 11px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.row-icon svg { width: 22px; height: 22px; }
+.row-icon.folder { background: var(--amber-soft); color: var(--amber); }
+.row-icon.html { background: rgba(255, 122, 122, .14); color: #ff9d9d; }
+.row-icon.js { background: rgba(255, 214, 102, .13); color: #ffd666; }
+.row-icon.css { background: rgba(124, 196, 255, .13); color: var(--blue); }
+.row-icon.json { background: rgba(61, 220, 132, .12); color: var(--green); }
+.row-icon.image { background: rgba(192, 148, 255, .14); color: #c9a6ff; }
+.row-icon.md { background: rgba(160, 176, 196, .12); color: #b7c4d3; }
+.row-main { flex: 1; min-width: 0; display: block; }
+.row-name { display: block; color: var(--ink); font-size: 16px; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-side { flex: none; display: flex; align-items: center; gap: 6px; color: var(--faint); }
+.row-side > svg { width: 18px; height: 18px; }
+.badge-changed {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  font-size: 11.5px; font-weight: 700;
+  white-space: nowrap;
+}
+.badge-changed::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
+.empty { padding: 54px 20px; text-align: center; color: var(--muted); font-size: 14px; }
+.empty svg { width: 40px; height: 40px; margin: 0 auto 12px; color: var(--faint); }
+.empty b { display: block; margin-bottom: 4px; color: var(--ink); font-size: 17px; }
+
+/* Editor */
+.editor-screen { background: var(--editor-bg); }
+.editorbar { gap: 4px; }
+.back-btn {
+  flex: none;
+  display: inline-flex; align-items: center; gap: 1px;
+  height: 44px;
+  padding: 0 7px 0 3px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+.back-btn svg { width: 20px; height: 20px; }
+.back-btn:active { background: var(--surface-2); color: var(--ink); }
+.editor-heading { flex: 1; min-width: 0; }
+.editor-path { color: var(--ink); font-size: 13.5px; font-weight: 700; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.editor-sub { margin-top: 2px; color: var(--muted); font-size: 11.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.editor-sub.is-dirty { color: var(--amber); font-weight: 600; }
+.btn.play-btn { flex: none; height: 44px; min-height: 44px; padding: 0 10px; background: var(--green); color: var(--green-dark); font-weight: 700; }
+.btn.play-btn svg { width: 13px; height: 13px; }
+.btn.save-btn { flex: none; height: 44px; min-height: 44px; padding: 0 11px; border-color: var(--line); background: transparent; color: var(--muted); font-weight: 600; }
+.btn.save-btn.is-dirty { border-color: var(--amber); background: var(--amber); color: #261600; font-weight: 700; }
+.btn.save-btn:disabled { opacity: .55; }
+.notice {
+  flex: none;
+  padding: 7px 12px;
+  border-bottom: 1px solid rgba(255, 180, 84, .22);
+  background: var(--amber-soft);
+  color: #ffd79f;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.editor-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--editor-bg); }
+.gutter {
+  position: absolute; top: 0; bottom: 0; left: 0;
+  width: var(--gutter-w);
+  overflow: hidden;
+  border-right: 1px solid var(--editor-line);
+  background: #0a0f15;
+  pointer-events: none;
+  z-index: 1;
+}
+.gutter-inner, .code {
+  font-family: var(--mono);
+  font-size: 16px;
+  line-height: 25px;
+  font-variant-ligatures: none;
+  tab-size: 2;
+}
+.gutter-inner {
+  padding: 12px 7px 48px 4px;
+  color: #627487;
+  text-align: right;
+  white-space: pre;
+  will-change: transform;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.code {
+  position: absolute; top: 0; bottom: 0;
+  left: var(--gutter-w);
+  width: calc(100% - var(--gutter-w));
+  height: 100%;
+  margin: 0;
+  padding: 12px 14px 48px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #e8eef5;
+  -webkit-text-fill-color: #e8eef5;
+  caret-color: var(--amber);
+  outline: none;
+  resize: none;
+  overflow: auto;
+  white-space: pre;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: auto;
+}
+.code:focus { outline: none; }
+.code:disabled { opacity: .2; }
+.code::selection { background: rgba(124, 196, 255, .34); }
+.editor-overlay {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: var(--editor-bg);
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+.overlay-text { margin: 0; max-width: 300px; color: var(--ink); font-size: 15px; line-height: 1.45; }
+.overlay-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.statusbar {
+  flex: none;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 30px;
+  padding: 5px 12px calc(5px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--editor-line);
+  background: #0a0f15;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.status-right { overflow: hidden; text-overflow: ellipsis; }
+
+/* Preview */
+.preview-overlay { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: #05080c; }
+.preview-bar {
+  flex: none;
+  display: flex; align-items: center; gap: 8px;
+  min-height: 56px;
+  padding: calc(6px + env(safe-area-inset-top)) 8px 6px;
+  border-bottom: 1px solid var(--line);
+  background: #0d131b;
+}
+.preview-close {
+  flex: none;
+  height: 44px; min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.preview-title-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; }
+.live-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(61, 220, 132, .15); }
+.preview-title { color: #dbe5ef; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.preview-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #0a0f15; }
+#previewFrame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #0b0f14; opacity: 0; visibility: hidden; }
+#previewFrame.ready { opacity: 1; visibility: visible; }
+.preview-status {
+  position: absolute; inset: 0; z-index: 2;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: #0a0f15;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+}
+.preview-error {
+  position: absolute; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 3;
+  padding: 9px 11px;
+  border: 1px solid rgba(255, 122, 122, .45);
+  border-radius: 12px;
+  background: #2a1416;
+  color: #ffd0d0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+}
+
+/* Sheets and dialogs */
+dialog.sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: 560px;
+  max-height: 92dvh;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  overflow: visible;
+}
+dialog.sheet::backdrop { background: rgba(2, 5, 9, .74); }
+.sheet-panel {
+  max-height: 92dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 18px calc(18px + env(safe-area-inset-bottom));
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 22px 22px 0 0;
+  background: var(--surface);
+  box-shadow: 0 -18px 50px rgba(0, 0, 0, .5);
+}
+dialog.sheet[open] .sheet-panel { animation: sheet-in .18s ease-out; }
+@keyframes sheet-in { from { transform: translateY(18px); } to { transform: none; } }
+.sheet-handle { width: 38px; height: 4px; margin: 0 auto 14px; border-radius: 999px; background: #3b4a5c; }
+.sheet h2 { margin: 0 0 6px; font-size: 19px; line-height: 1.25; letter-spacing: -.015em; }
+.sheet-file { margin: 0 0 14px; color: var(--amber); font-family: var(--mono); font-size: 12.5px; line-height: 1.4; word-break: break-all; }
+.sheet-text { margin: 0 0 14px; color: #c8d4e0; font-size: 14.5px; line-height: 1.5; }
+.sheet-text code { word-break: break-all; }
+.field-hint { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.sheet-actions { display: flex; gap: 10px; margin-top: 16px; }
+.sheet-actions.stack { flex-direction: column; }
+.sheet-actions .btn { flex: 1; min-height: 52px; }
+.sheet-actions.stack .btn { flex: none; width: 100%; }
+.menu-meta { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.menu-meta b { color: var(--ink); font-weight: 600; }
+.menu-list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 0; }
+.menu-btn {
+  width: 100%; min-height: 52px;
+  display: flex; align-items: center; gap: 10px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 15px; font-weight: 600;
+  text-align: left;
+}
+.menu-btn svg { width: 20px; height: 20px; flex: none; }
+.menu-btn.danger { border-color: rgba(255, 122, 122, .25); background: rgba(255, 122, 122, .06); color: #ffb4b4; }
+.menu-btn.danger.confirming { border-color: rgba(255, 122, 122, .55); background: rgba(255, 122, 122, .18); }
+
+/* Toast */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  z-index: 200;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: #f1f5f9;
+  color: #0b1118;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .45);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(10px);
+  transition: opacity .18s ease, transform .18s ease;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+@media (min-width: 640px) {
+  dialog.sheet { inset: auto 0 12px 0; border-radius: 22px; }
+  .sheet-panel { border-bottom: 1px solid var(--line); border-radius: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+</style>
+</head>
+<body>
+<!-- Boot: shown for a moment when a saved token is found. -->
+<div id="bootView" class="boot" hidden>
+  <div class="spinner" aria-hidden="true"></div>
+  <span>Opening your repo on GitHub…</span>
+</div>
+
+<!-- Setup: shown when there is no saved token. -->
+<div id="gateView" class="gate" hidden>
+  <main class="gate-inner">
+    <header class="brand-row">
+      <svg class="brand-mark lg" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#ffb454"/><path d="M16 11.5 7.5 20l8.5 8.5M24 11.5 32.5 20 24 28.5" fill="none" stroke="#241500" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div>
+        <div class="brand-kicker">Pocket Editor</div>
+        <div class="brand-repo">michaellearns30-ship-it/buffy-apps</div>
+      </div>
+    </header>
+
+    <section class="hero">
+      <h1>Edit your apps from your phone</h1>
+      <p>Open a file. Make a change. Tap Play. Save it to GitHub.</p>
+    </section>
+
+    <p id="gateError" class="form-error" role="alert" hidden></p>
+
+    <section id="savedTokenPanel" class="card" hidden>
+      <h2>Connect to GitHub</h2>
+      <p class="sheet-text">A token is saved on this phone. Try again, or use a new token.</p>
+      <div class="saved-panel">
+        <button id="retrySavedBtn" class="btn primary" type="button">Try again</button>
+        <button id="newTokenBtn" class="btn secondary" type="button">Use a new token</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Make a token one time</h2>
+      <ol class="steps">
+        <li>Tap <b>Open GitHub token page</b> below. Sign in there if GitHub asks.</li>
+        <li>Pick <b>Only select repositories</b> and choose <code>buffy-apps</code>.</li>
+        <li>Under <b>Repository permissions</b>, set <b>Contents</b> to <b>Read and write</b>.</li>
+        <li>Tap <b>Generate token</b>. Copy the token, then come back and paste it below.</li>
+      </ol>
+      <a class="btn link-btn" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">
+        Open GitHub token page
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>
+      </a>
+      <p class="fine">This opens GitHub in a new tab. Leave the other settings as they are. GitHub may ask you to sign in. This page never asks for your GitHub password.</p>
+    </section>
+
+    <section id="tokenCard" class="card">
+      <h2>Connect to GitHub</h2>
+      <form id="tokenForm" novalidate>
+        <label class="field-label" for="tokenInput">Fine-grained token</label>
+        <div class="token-wrap">
+          <input id="tokenInput" class="text-input" type="password" name="token" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="tokenHelp">
+          <button id="tokenShowBtn" class="show-token-btn" type="button" aria-pressed="false" aria-label="Show token">Show</button>
+        </div>
+        <p id="tokenHelp" class="field-hint">It starts with <code>github_pat_</code>. Paste the whole token.</p>
+        <button id="connectBtn" class="btn primary block" type="submit">Connect</button>
+      </form>
+      <p id="storageNote" class="storage-note" hidden>This browser will not save the token. You must paste it again when you open this file.</p>
+    </section>
+
+    <p class="privacy">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+      <span>The token stays in this browser on this phone. This page sends it only to api.github.com. It loads no scripts, fonts or images from other sites.</span>
+    </p>
+  </main>
+</div>
+
+<!-- Main app: files and editor. -->
+<div id="appView" hidden>
+  <section id="filesScreen" class="screen" aria-label="Repository files">
+    <header class="appbar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#ffb454"/><path d="M16 11.5 7.5 20l8.5 8.5M24 11.5 32.5 20 24 28.5" fill="none" stroke="#241500" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div style="min-width:0">
+          <div class="app-name">Pocket Editor</div>
+          <div class="repo-line">michaellearns30-ship-it/buffy-apps</div>
+        </div>
+      </div>
+      <button id="refreshBtn" class="icon-btn" type="button" aria-label="Refresh file list" title="Refresh file list">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.6L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.6L20 16M20 20v-4h-4"/></svg>
+      </button>
+      <button id="menuBtn" class="icon-btn" type="button" aria-label="Menu" title="Menu">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
+      </button>
+    </header>
+    <div class="pathbar">
+      <button id="upBtn" class="icon-btn" type="button" aria-label="Up one folder" title="Up one folder">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
+      </button>
+      <nav id="breadcrumb" class="breadcrumbs" aria-label="Folder path"></nav>
+      <span id="changedChip" class="changed-chip" hidden></span>
+    </div>
+    <div id="fileList" class="list" role="list"></div>
+  </section>
+
+  <section id="editorScreen" class="screen editor-screen" aria-label="File editor" hidden>
+    <header class="appbar editorbar">
+      <button id="backToFilesBtn" class="back-btn" type="button" aria-label="Back to files">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
+        <span>Files</span>
+      </button>
+      <div class="editor-heading">
+        <div id="editorPath" class="editor-path"></div>
+        <div id="editorSub" class="editor-sub"></div>
+      </div>
+      <button id="playBtn" class="btn play-btn" type="button" aria-label="Play: open a preview of this file">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>
+        <span>Play</span>
+      </button>
+      <button id="saveBtn" class="btn save-btn" type="button" disabled>Save</button>
+    </header>
+    <div id="editorNotice" class="notice" hidden></div>
+    <div class="editor-wrap">
+      <div class="gutter" aria-hidden="true"><div id="gutterInner" class="gutter-inner">1</div></div>
+      <textarea id="code" class="code" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="File text" disabled></textarea>
+      <div id="editorLoading" class="editor-overlay">
+        <div class="spinner" aria-hidden="true"></div>
+        <span id="editorLoadingText">Opening file…</span>
+      </div>
+      <div id="editorError" class="editor-overlay" hidden>
+        <p id="editorErrorText" class="overlay-text"></p>
+        <div class="overlay-actions">
+          <button id="editorErrorRetry" class="btn secondary" type="button">Try again</button>
+          <button id="editorErrorBack" class="btn secondary" type="button">Back to files</button>
+        </div>
+      </div>
+    </div>
+    <footer class="statusbar">
+      <span id="cursorPos">Ln 1, Col 1</span>
+      <span id="statusRight" class="status-right"></span>
+    </footer>
+  </section>
+</div>
+
+<!-- Full-screen preview. -->
+<section id="previewOverlay" class="preview-overlay" aria-label="Preview" hidden>
+  <header class="preview-bar">
+    <button id="previewClose" class="preview-close" type="button">Close</button>
+    <div class="preview-title-wrap">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span id="previewTitle" class="preview-title">Preview</span>
+    </div>
+    <button id="previewReload" class="icon-btn" type="button" aria-label="Play again" title="Play again">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.6L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.6L20 16M20 20v-4h-4"/></svg>
+    </button>
+  </header>
+  <div class="preview-stage">
+    <iframe id="previewFrame" title="App preview" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock"></iframe>
+    <div id="previewStatus" class="preview-status">
+      <div class="spinner" aria-hidden="true"></div>
+      <span id="previewStatusText">Loading preview…</span>
+      <button id="previewRetry" class="btn secondary" type="button" hidden>Try again</button>
+    </div>
+    <div id="previewError" class="preview-error" role="alert" title="Tap to hide" hidden></div>
+  </div>
+</section>
+
+<!-- Save sheet -->
+<dialog id="saveDialog" class="sheet" aria-labelledby="saveTitle">
+  <form id="saveForm" class="sheet-panel" novalidate>
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <h2 id="saveTitle">Save to GitHub</h2>
+    <p id="saveFile" class="sheet-file"></p>
+    <label class="field-label" for="commitMsg">Commit message</label>
+    <input id="commitMsg" class="text-input" type="text" maxlength="200" autocomplete="off" autocapitalize="sentences" spellcheck="true" enterkeyhint="send" placeholder="What did you change?">
+    <p id="saveError" class="form-error" role="alert" hidden></p>
+    <p class="field-hint">This makes one new commit on GitHub. No other file changes.</p>
+    <div class="sheet-actions">
+      <button id="saveCancel" class="btn secondary" type="button">Cancel</button>
+      <button id="saveConfirm" class="btn primary" type="submit">Save to GitHub</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Conflict sheet -->
+<dialog id="conflictDialog" class="sheet" aria-labelledby="conflictTitle">
+  <div class="sheet-panel">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <h2 id="conflictTitle">This file changed on GitHub</h2>
+    <p id="conflictText" class="sheet-text"></p>
+    <p id="conflictError" class="form-error" role="alert" hidden></p>
+    <div class="sheet-actions stack">
+      <button id="conflictCopyBtn" class="btn secondary" type="button">Copy my text</button>
+      <button id="conflictLoadBtn" class="btn danger-soft" type="button">Load the GitHub copy</button>
+      <button id="conflictKeepBtn" class="btn ghost" type="button">Keep editing</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Menu sheet -->
+<dialog id="menuDialog" class="sheet" aria-labelledby="menuTitle">
+  <div class="sheet-panel">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <h2 id="menuTitle">Menu</h2>
+    <p id="menuMeta" class="menu-meta"></p>
+    <div class="menu-list">
+      <button id="menuRefreshBtn" class="menu-btn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.6L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.6L20 16M20 20v-4h-4"/></svg>
+        Refresh files
+      </button>
+      <button id="menuForgetBtn" class="menu-btn danger" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg>
+        <span id="menuForgetLabel">Forget token on this phone</span>
+      </button>
+      <button id="menuCloseBtn" class="menu-btn" type="button">Close</button>
+    </div>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- Constants and helpers ---------- */
+  const OWNER = 'michaellearns30-ship-it';
+  const REPO_NAME = 'buffy-apps';
+  const REPO_PATH = '/repos/' + OWNER + '/' + REPO_NAME;
+  const API = 'https://api.github.com';
+  const TOKEN_KEY = 'pocket-editor.github-token.v1';
+  const PREVIEW_ORIGIN = 'https://repo.preview.invalid';
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
+
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    bootView: $('bootView'), gateView: $('gateView'), appView: $('appView'),
+    gateError: $('gateError'), savedTokenPanel: $('savedTokenPanel'), retrySavedBtn: $('retrySavedBtn'), newTokenBtn: $('newTokenBtn'),
+    tokenCard: $('tokenCard'), tokenForm: $('tokenForm'), tokenInput: $('tokenInput'), tokenShowBtn: $('tokenShowBtn'), connectBtn: $('connectBtn'), storageNote: $('storageNote'),
+    filesScreen: $('filesScreen'), refreshBtn: $('refreshBtn'), menuBtn: $('menuBtn'), upBtn: $('upBtn'), breadcrumb: $('breadcrumb'), changedChip: $('changedChip'), fileList: $('fileList'),
+    editorScreen: $('editorScreen'), backToFilesBtn: $('backToFilesBtn'), editorPath: $('editorPath'), editorSub: $('editorSub'), playBtn: $('playBtn'), saveBtn: $('saveBtn'),
+    editorNotice: $('editorNotice'), gutter: $('gutter'), gutterInner: $('gutterInner'), code: $('code'),
+    editorLoading: $('editorLoading'), editorLoadingText: $('editorLoadingText'), editorError: $('editorError'), editorErrorText: $('editorErrorText'), editorErrorRetry: $('editorErrorRetry'), editorErrorBack: $('editorErrorBack'),
+    cursorPos: $('cursorPos'), statusRight: $('statusRight'),
+    previewOverlay: $('previewOverlay'), previewTitle: $('previewTitle'), previewClose: $('previewClose'), previewReload: $('previewReload'), previewFrame: $('previewFrame'), previewStatus: $('previewStatus'), previewStatusText: $('previewStatusText'), previewRetry: $('previewRetry'), previewError: $('previewError'),
+    saveDialog: $('saveDialog'), saveForm: $('saveForm'), saveFile: $('saveFile'), commitMsg: $('commitMsg'), saveError: $('saveError'), saveCancel: $('saveCancel'), saveConfirm: $('saveConfirm'),
+    conflictDialog: $('conflictDialog'), conflictText: $('conflictText'), conflictError: $('conflictError'), conflictCopyBtn: $('conflictCopyBtn'), conflictLoadBtn: $('conflictLoadBtn'), conflictKeepBtn: $('conflictKeepBtn'),
+    menuDialog: $('menuDialog'), menuMeta: $('menuMeta'), menuRefreshBtn: $('menuRefreshBtn'), menuForgetBtn: $('menuForgetBtn'), menuForgetLabel: $('menuForgetLabel'), menuCloseBtn: $('menuCloseBtn'),
+    toast: $('toast')
+  };
+
+  const ICONS = {
+    folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>',
+    file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h7l4.5 4.5v12.5h-11.5z"/><path d="M13.5 3.5V8H18"/></svg>',
+    code: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h7l4.5 4.5v12.5h-11.5z"/><path d="M13.5 3.5V8H18"/><path d="m10 12-2 2 2 2M14 12l2 2-2 2"/></svg>',
+    image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h7l4.5 4.5v12.5h-11.5z"/><path d="M13.5 3.5V8H18"/><circle cx="10.2" cy="12.2" r="1.1"/><path d="m8.2 17 2.3-2.4 1.7 1.7 1.4-1.4 2.2 2.1"/></svg>',
+    text: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h7l4.5 4.5v12.5h-11.5z"/><path d="M13.5 3.5V8H18"/><path d="M9 12h6M9 15h6M9 18h4"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg>'
+  };
+
+  const BINARY_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'tif', 'tiff', 'heic', 'heif', 'pdf', 'zip', 'gz', 'tgz', '7z', 'rar', 'jar', 'apk', 'exe', 'dll', 'so', 'dylib', 'woff', 'woff2', 'ttf', 'otf', 'eot', 'mp3', 'wav', 'ogg', 'm4a', 'mp4', 'mov', 'webm', 'avi', 'glb', 'wasm', 'psd']);
+  const JS_MODULE_RE = /\.(?:m?js|cjs)$/i;
+
+  function baseName(p) { const i = p.lastIndexOf('/'); return i === -1 ? p : p.slice(i + 1); }
+  function dirOf(p) { const i = p.lastIndexOf('/'); return i === -1 ? '' : p.slice(0, i); }
+  function parentDir(d) { const i = d.lastIndexOf('/'); return i === -1 ? '' : d.slice(0, i); }
+  function extOf(name) { const b = baseName(name); const i = b.lastIndexOf('.'); return i <= 0 ? '' : b.slice(i + 1).toLowerCase(); }
+  function encodePath(p) { return p.split('/').map(encodeURIComponent).join('/'); }
+  function encodeVirtual(p) { return p.split('/').map(encodeURIComponent).join('/'); }
+  function virtualUrl(p) { return PREVIEW_ORIGIN + '/' + encodeVirtual(p); }
+  function safeDecode(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
+  function defaultCommit(path) { return 'Update ' + baseName(path) + ' from phone'; }
+  function formatBytes(n) {
+    if (!Number.isFinite(n) || n < 0) return '';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+    return (n / 1048576).toFixed(2) + ' MB';
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function typeInfo(name) {
+    const ext = extOf(name);
+    if (ext === 'html' || ext === 'htm') return { cls: 'html', icon: 'code', label: 'HTML' };
+    if (ext === 'js' || ext === 'mjs' || ext === 'cjs') return { cls: 'js', icon: 'code', label: 'JavaScript' };
+    if (ext === 'css') return { cls: 'css', icon: 'code', label: 'CSS' };
+    if (ext === 'json') return { cls: 'json', icon: 'code', label: 'JSON' };
+    if (ext === 'md' || ext === 'txt') return { cls: 'md', icon: 'text', label: ext === 'md' ? 'Markdown' : 'Text' };
+    if (ext === 'svg') return { cls: 'image', icon: 'image', label: 'SVG' };
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico'].includes(ext)) return { cls: 'image', icon: 'image', label: 'Image' };
+    return { cls: '', icon: 'file', label: ext ? ext.toUpperCase() + ' file' : 'File' };
+  }
+  function isBinaryPath(path) { return BINARY_EXTS.has(extOf(path)); }
+  function looksBinary(bytes) {
+    const n = Math.min(bytes.length, 4096);
+    for (let i = 0; i < n; i++) if (bytes[i] === 0) return true;
+    return false;
+  }
+  function bytesToBase64(bytes) {
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    return btoa(binary);
+  }
+  function base64ToBytes(b64) {
+    const binary = atob(String(b64).replace(/\s+/g, ''));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  let toastTimer = 0;
+  function toast(message, ms) {
+    els.toast.textContent = message;
+    els.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.remove('show'), ms || 2600);
+  }
+
+  /* ---------- Token storage ---------- */
+  const store = {
+    read() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } },
+    write(token) { try { localStorage.setItem(TOKEN_KEY, token); return true; } catch (e) { return false; } },
+    clear() { try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* no storage */ } }
+  };
+  function storageWorks() {
+    try { const k = '__pocket_editor_check__'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return true; } catch (e) { return false; }
+  }
+
+  /* ---------- App state ---------- */
+  const state = {
+    token: '', branch: 'main', connected: false, storageOk: true,
+    files: new Map(), dirs: new Map(), treeTruncated: false,
+    currentDir: '', currentPath: null, fileListScroll: 0,
+    working: new Map(), blobCache: new Map(),
+    gutterLines: 0, openReq: 0, editorErrorPath: null, editorErrorBinary: false,
+    saving: false, savePath: null, conflictPath: null,
+    previewOpen: false, previewPath: null, previewGen: 0, previewLoadGen: -1, previewUrls: [], refreshing: false,
+    menuForgetArmed: false, gateBusy: false
+  };
+
+  /* ---------- GitHub API ---------- */
+  function describeGitHubError(status, data, headers) {
+    const ghMsg = data && data.message ? String(data.message) : '';
+    if (status === 401) return 'GitHub did not accept this token. Make a new token and paste it again.';
+    if (status === 403) {
+      if (headers && headers.get && headers.get('x-ratelimit-remaining') === '0') return 'GitHub has used the hourly limit for this token. Try again later.';
+      if (/rate limit/i.test(ghMsg)) return 'GitHub has used the hourly limit for this token. Try again later.';
+      if (/personal access token|permission|forbidden|resource not accessible/i.test(ghMsg)) return 'This token can not do that. Check that Contents is set to Read and write for buffy-apps.';
+      return 'GitHub said no. Check that the token has Contents set to Read and write for buffy-apps.';
+    }
+    if (status === 404) return 'GitHub could not find that repo or file. Check that the token can open buffy-apps.';
+    if (status === 409 || (status === 422 && /sha/i.test(ghMsg))) return 'This file changed on GitHub after you opened it.';
+    if (status === 422 || status === 400) return 'GitHub did not accept the request. ' + (ghMsg || 'Try again.');
+    if (status === 429 || status >= 500) return 'GitHub had a problem. Try again in a moment.';
+    return 'GitHub returned an error (' + status + ').' + (ghMsg ? ' ' + ghMsg : '');
+  }
+
+  async function api(path, options) {
+    const opts = options || {};
+    const headers = Object.assign({ 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, opts.headers || {});
+    if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+    let res;
+    try {
+      res = await fetch(API + path, Object.assign({}, opts, { headers }));
+    } catch (e) {
+      const err = new Error('Can not reach GitHub. Check your internet connection and try again.');
+      err.kind = 'network';
+      throw err;
+    }
+    if (!res.ok) {
+      let data = null;
+      try { data = await res.json(); } catch (e) { /* not JSON */ }
+      const err = new Error(describeGitHubError(res.status, data, res.headers));
+      err.status = res.status;
+      err.kind = res.status === 401 ? 'auth' : (res.status === 409 || (res.status === 422 && /sha/i.test(String(data && data.message || '')))) ? 'conflict' : 'api';
+      throw err;
+    }
+    if (res.status === 204) return null;
+    return res.json();
+  }
+
+  async function apiBlob(sha) {
+    const data = await api(REPO_PATH + '/git/blobs/' + encodeURIComponent(sha));
+    if (!data || data.encoding !== 'base64') throw new Error('GitHub sent this file in an unknown form.');
+    return base64ToBytes(data.content || '');
+  }
+
+  async function getBlobBytes(sha) {
+    if (state.blobCache.has(sha)) return state.blobCache.get(sha);
+    const bytes = await apiBlob(sha);
+    state.blobCache.set(sha, bytes);
+    return bytes;
+  }
+
+  function contentsPath(path) { return REPO_PATH + '/contents/' + encodePath(path); }
+
+  /* ---------- Repo tree ---------- */
+  function ensureDir(dir) {
+    if (!state.dirs.has(dir)) state.dirs.set(dir, { dirs: new Set(), files: [] });
+    return state.dirs.get(dir);
+  }
+  function addDirPath(dir) {
+    if (!dir) return;
+    const parts = dir.split('/');
+    let cur = '';
+    for (const part of parts) {
+      const parent = cur;
+      cur = cur ? cur + '/' + part : part;
+      ensureDir(parent).dirs.add(part);
+      ensureDir(cur);
+    }
+  }
+  function applyTree(treeResponse) {
+    const files = new Map();
+    const treeDirs = [];
+    for (const entry of (treeResponse.tree || [])) {
+      if (entry.type === 'blob') files.set(entry.path, { path: entry.path, sha: entry.sha, size: entry.size || 0 });
+      else if (entry.type === 'tree') treeDirs.push(entry.path);
+    }
+    state.files = files;
+    state.dirs = new Map();
+    ensureDir('');
+    for (const d of treeDirs) addDirPath(d);
+    for (const path of files.keys()) {
+      const dir = dirOf(path);
+      addDirPath(dir);
+      ensureDir(dir).files.push(files.get(path));
+    }
+    state.treeTruncated = !!treeResponse.truncated;
+    if (state.currentDir && !state.dirs.has(state.currentDir)) state.currentDir = '';
+  }
+
+  async function connect(token) {
+    state.token = token;
+    const repo = await api(REPO_PATH);
+    state.branch = (repo && repo.default_branch) || 'main';
+    const tree = await api(REPO_PATH + '/git/trees/' + encodeURIComponent(state.branch) + '?recursive=1');
+    applyTree(tree);
+    state.connected = true;
+  }
+
+  /* ---------- Setup screen ---------- */
+  function showBoot() {
+    els.gateView.hidden = true; els.appView.hidden = true; els.bootView.hidden = false;
+  }
+  function showGate(opts) {
+    const o = opts || {};
+    els.bootView.hidden = true; els.appView.hidden = true; els.gateView.hidden = false;
+    if (o.error) { els.gateError.textContent = o.error; els.gateError.hidden = false; }
+    else { els.gateError.textContent = ''; els.gateError.hidden = true; }
+    const hasSaved = !!store.read();
+    if (o.error && o.keepSaved && hasSaved) { els.savedTokenPanel.hidden = false; els.tokenCard.hidden = true; }
+    else { els.savedTokenPanel.hidden = true; els.tokenCard.hidden = false; }
+    els.storageNote.hidden = state.storageOk;
+  }
+  function resetShowToken() {
+    els.tokenInput.type = 'password';
+    els.tokenShowBtn.textContent = 'Show';
+    els.tokenShowBtn.setAttribute('aria-pressed', 'false');
+    els.tokenShowBtn.setAttribute('aria-label', 'Show token');
+  }
+  function setGateBusy(busy) {
+    state.gateBusy = busy;
+    els.tokenInput.disabled = busy;
+    els.tokenShowBtn.disabled = busy;
+    els.connectBtn.disabled = busy;
+    els.retrySavedBtn.disabled = busy;
+    els.newTokenBtn.disabled = busy;
+    els.connectBtn.textContent = busy ? 'Connecting…' : 'Connect';
+    els.retrySavedBtn.textContent = busy ? 'Trying…' : 'Try again';
+  }
+  function onConnected() {
+    els.gateView.hidden = true; els.bootView.hidden = true; els.appView.hidden = false;
+    state.currentDir = '';
+    state.fileListScroll = 0;
+    showFilesScreen();
+  }
+  async function attemptConnect(token, fromSaved) {
+    if (!token) return;
+    if (els.gateError) { els.gateError.hidden = true; }
+    setGateBusy(true);
+    try {
+      await connect(token);
+      const saved = store.write(token);
+      state.storageOk = saved;
+      onConnected();
+    } catch (err) {
+      if (err.kind === 'auth') {
+        store.clear();
+        state.token = '';
+        els.tokenInput.value = '';
+        resetShowToken();
+        showGate({ error: err.message });
+      } else {
+        const stillSaved = store.read();
+        if (stillSaved) state.token = stillSaved;
+        showGate({ error: err.message, keepSaved: !!fromSaved && !!stillSaved });
+      }
+    } finally {
+      setGateBusy(false);
+    }
+  }
+  async function boot() {
+    state.storageOk = storageWorks();
+    const saved = store.read();
+    if (!saved) { showGate(); return; }
+    showBoot();
+    await attemptConnect(saved, true);
+  }
+
+  /* ---------- File list ---------- */
+  function compareNames(a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }); }
+  function getChangeSets() {
+    const files = new Set();
+    const dirs = new Set();
+    for (const [p, w] of state.working) {
+      if (!w.dirty) continue;
+      files.add(p);
+      let d = dirOf(p);
+      while (d) { dirs.add(d); d = parentDir(d); }
+    }
+    return { files, dirs };
+  }
+  function renderBreadcrumbs() {
+    const frag = document.createDocumentFragment();
+    const root = document.createElement('button');
+    root.type = 'button'; root.className = 'crumb'; root.textContent = 'All files';
+    if (!state.currentDir) root.setAttribute('aria-current', 'page');
+    else root.addEventListener('click', () => openFolder(''));
+    frag.appendChild(root);
+    if (state.currentDir) {
+      let cur = '';
+      const parts = state.currentDir.split('/');
+      parts.forEach((part, idx) => {
+        const sep = document.createElement('span'); sep.className = 'crumb-sep'; sep.textContent = '/'; sep.setAttribute('aria-hidden', 'true');
+        frag.appendChild(sep);
+        cur = cur ? cur + '/' + part : part;
+        const target = cur;
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'crumb'; b.textContent = part;
+        if (idx === parts.length - 1) b.setAttribute('aria-current', 'page');
+        else b.addEventListener('click', () => openFolder(target));
+        frag.appendChild(b);
+      });
+    }
+    els.breadcrumb.replaceChildren(frag);
+    els.breadcrumb.scrollLeft = els.breadcrumb.scrollWidth;
+  }
+  function makeRow(opts) {
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'row';
+    const icon = document.createElement('span'); icon.className = 'row-icon' + (opts.iconCls ? ' ' + opts.iconCls : ''); icon.innerHTML = ICONS[opts.icon] || ICONS.file;
+    const main = document.createElement('span'); main.className = 'row-main';
+    const name = document.createElement('span'); name.className = 'row-name'; name.textContent = opts.name;
+    const sub = document.createElement('span'); sub.className = 'row-sub'; sub.textContent = opts.sub;
+    main.appendChild(name); main.appendChild(sub);
+    const side = document.createElement('span'); side.className = 'row-side';
+    if (opts.changed) { const badge = document.createElement('span'); badge.className = 'badge-changed'; badge.textContent = 'Changed'; side.appendChild(badge); }
+    side.insertAdjacentHTML('beforeend', ICONS.chevron);
+    btn.appendChild(icon); btn.appendChild(main); btn.appendChild(side);
+    btn.addEventListener('click', opts.onClick);
+    return btn;
+  }
+  function renderFiles(resetScroll) {
+    const node = state.dirs.get(state.currentDir) || { dirs: new Set(), files: [] };
+    const changes = getChangeSets();
+    renderBreadcrumbs();
+    els.upBtn.disabled = !state.currentDir;
+    els.changedChip.hidden = changes.files.size === 0;
+    els.changedChip.textContent = changes.files.size + ' changed';
+    const frag = document.createDocumentFragment();
+    if (state.treeTruncated) {
+      const note = document.createElement('div'); note.className = 'list-note';
+      note.textContent = 'This repo has too many files for GitHub to list at one time. Some files may not show.';
+      frag.appendChild(note);
+    }
+    const dirNames = Array.from(node.dirs).sort(compareNames);
+    const fileEntries = Array.from(node.files).sort((a, b) => compareNames(a.path, b.path));
+    if (!dirNames.length && !fileEntries.length) {
+      const empty = document.createElement('div'); empty.className = 'empty';
+      empty.innerHTML = ICONS.folder + '<b>This folder is empty</b>There are no files here.';
+      frag.appendChild(empty);
+    }
+    for (const name of dirNames) {
+      const full = state.currentDir ? state.currentDir + '/' + name : name;
+      const child = state.dirs.get(full) || { dirs: new Set(), files: [] };
+      const count = child.dirs.size + child.files.length;
+      frag.appendChild(makeRow({
+        name: name, sub: count === 0 ? 'Empty folder' : count + (count === 1 ? ' item' : ' items'),
+        icon: 'folder', iconCls: 'folder', changed: changes.dirs.has(full),
+        onClick: () => openFolder(full)
+      }));
+    }
+    for (const f of fileEntries) {
+      const info = typeInfo(f.path);
+      frag.appendChild(makeRow({
+        name: baseName(f.path), sub: info.label + ' · ' + formatBytes(f.size),
+        icon: info.icon, iconCls: info.cls, changed: changes.files.has(f.path),
+        onClick: () => openFile(f.path)
+      }));
+    }
+    els.fileList.replaceChildren(frag);
+    if (resetScroll === true) state.fileListScroll = 0;
+    els.fileList.scrollTop = state.fileListScroll || 0;
+  }
+  function openFolder(dir) {
+    state.currentDir = dir;
+    state.fileListScroll = 0;
+    renderFiles(true);
+  }
+  function showFilesScreen() {
+    els.editorScreen.hidden = true;
+    els.filesScreen.hidden = false;
+    renderFiles(false);
+  }
+  function backToFiles() {
+    state.openReq++;
+    state.currentPath = null;
+    els.code.blur();
+    showFilesScreen();
+  }
+  function showEditorScreen() {
+    els.filesScreen.hidden = true;
+    els.editorScreen.hidden = false;
+  }
+
+  async function refreshFiles() {
+    if (state.refreshing) return;
+    state.refreshing = true;
+    els.refreshBtn.disabled = true;
+    try {
+      const tree = await api(REPO_PATH + '/git/trees/' + encodeURIComponent(state.branch) + '?recursive=1');
+      applyTree(tree);
+      if (els.filesScreen.hidden === false) renderFiles(false);
+      toast('File list is up to date.');
+    } catch (err) {
+      toast(err.message || 'Could not refresh the file list.');
+    } finally {
+      state.refreshing = false;
+      els.refreshBtn.disabled = false;
+    }
+  }
+
+  /* ---------- Editor ---------- */
+  function setGutterWidth(lines) {
+    const digits = String(lines).length;
+    const width = digits <= 3 ? 46 : 46 + (digits - 3) * 9;
+    document.documentElement.style.setProperty('--gutter-w', width + 'px');
+  }
+  function updateGutter(force) {
+    const text = els.code.value;
+    let lines = 1;
+    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) lines++;
+    if (force === true || lines !== state.gutterLines) {
+      state.gutterLines = lines;
+      let out = '';
+      for (let i = 1; i <= lines; i++) out += (i > 1 ? '\n' : '') + i;
+      els.gutterInner.textContent = out;
+      setGutterWidth(lines);
+    }
+    els.gutterInner.style.transform = 'translateY(' + (-els.code.scrollTop) + 'px)';
+  }
+  let cursorRaf = 0;
+  function scheduleCursor() {
+    if (cursorRaf) return;
+    cursorRaf = requestAnimationFrame(() => { cursorRaf = 0; updateCursor(); });
+  }
+  function updateCursor() {
+    if (!state.currentPath || els.editorScreen.hidden) return;
+    const text = els.code.value;
+    const pos = els.code.selectionStart || 0;
+    let line = 1;
+    for (let i = 0; i < pos; i++) if (text.charCodeAt(i) === 10) line++;
+    const last = text.lastIndexOf('\n', pos - 1);
+    els.cursorPos.textContent = 'Ln ' + line + ', Col ' + (pos - last);
+  }
+  function refreshEditorChrome() {
+    const path = state.currentPath;
+    if (!path) return;
+    const w = state.working.get(path);
+    els.editorPath.textContent = path;
+    if (!w || !w.loaded) {
+      els.saveBtn.disabled = true; els.saveBtn.classList.remove('is-dirty');
+      els.playBtn.disabled = true;
+      return;
+    }
+    const dirty = !!w.dirty;
+    els.editorSub.textContent = state.saving ? 'Saving…' : dirty ? 'Changed · not saved' : 'No changes';
+    els.editorSub.classList.toggle('is-dirty', dirty && !state.saving);
+    els.saveBtn.disabled = !dirty || state.saving || els.code.disabled;
+    els.saveBtn.classList.toggle('is-dirty', dirty && !state.saving);
+    els.saveBtn.textContent = state.saving ? 'Saving…' : 'Save';
+    els.playBtn.disabled = state.saving || els.code.disabled;
+    els.statusRight.textContent = state.gutterLines.toLocaleString() + (state.gutterLines === 1 ? ' line' : ' lines');
+  }
+  function setEditorLoading(message, path) {
+    els.editorPath.textContent = path || '';
+    els.editorSub.textContent = 'Opening…'; els.editorSub.classList.remove('is-dirty');
+    els.editorNotice.hidden = true;
+    els.editorError.hidden = true;
+    els.editorLoading.hidden = false;
+    els.editorLoadingText.textContent = message || 'Opening file…';
+    els.code.disabled = true;
+    els.gutterInner.textContent = '';
+    els.gutterInner.style.transform = 'translateY(0)';
+    els.saveBtn.disabled = true; els.saveBtn.classList.remove('is-dirty'); els.saveBtn.textContent = 'Save';
+    els.playBtn.disabled = true;
+    els.cursorPos.textContent = 'Ln 1, Col 1';
+    els.statusRight.textContent = '';
+  }
+  function setEditorError(message, path, binary) {
+    state.editorErrorPath = path;
+    state.editorErrorBinary = !!binary;
+    els.editorLoading.hidden = true;
+    els.editorError.hidden = false;
+    els.editorErrorText.textContent = message;
+    els.editorErrorRetry.hidden = !!binary;
+    els.editorSub.textContent = binary ? 'Can not open' : 'Not open';
+    els.editorSub.classList.remove('is-dirty');
+    els.code.disabled = true;
+    els.saveBtn.disabled = true; els.saveBtn.classList.remove('is-dirty');
+    els.playBtn.disabled = true;
+    els.statusRight.textContent = '';
+  }
+  function loadEditorFromWorking(path, resetScroll) {
+    const w = state.working.get(path);
+    if (!w) return;
+    els.editorLoading.hidden = true;
+    els.editorError.hidden = true;
+    els.editorNotice.hidden = true;
+    els.code.disabled = false;
+    els.code.value = w.text;
+    if (resetScroll !== false) { els.code.scrollTop = 0; els.code.scrollLeft = 0; }
+    updateGutter(true);
+    if (w.text.length >= 200000) {
+      els.editorNotice.textContent = 'This file is large (' + formatBytes(encoder.encode(w.text).length) + '). The editor can open it, but typing may be slow.';
+      els.editorNotice.hidden = false;
+    }
+    refreshEditorChrome();
+    updateCursor();
+    els.gutterInner.style.transform = 'translateY(' + (-els.code.scrollTop) + 'px)';
+  }
+  async function openFile(path, opts) {
+    const options = opts || {};
+    const entry = state.files.get(path);
+    if (!entry) { toast('This file is not in the repo now.'); return; }
+    if (isBinaryPath(path)) { toast("This file is not text. The editor can't open it."); return; }
+    const req = ++state.openReq;
+    state.currentPath = path;
+    showEditorScreen();
+    if (state.working.has(path) && !options.reload) {
+      loadEditorFromWorking(path);
+      return;
+    }
+    setEditorLoading('Opening ' + baseName(path) + '…', path);
+    try {
+      const bytes = await getBlobBytes(entry.sha);
+      if (req !== state.openReq || state.currentPath !== path) return;
+      if (!options.reload && looksBinary(bytes)) {
+        setEditorError("This file is not text. The editor can't open it.", path, true);
+        return;
+      }
+      const text = decoder.decode(bytes);
+      state.working.set(path, { path: path, text: text, original: text, sha: entry.sha, dirty: false, loaded: true });
+      loadEditorFromWorking(path);
+    } catch (err) {
+      if (req !== state.openReq || state.currentPath !== path) return;
+      setEditorError(err.message || 'Could not open this file. Try again.', path, false);
+    }
+  }
+
+  function onCodeInput() {
+    const path = state.currentPath;
+    if (!path) return;
+    const w = state.working.get(path);
+    if (!w || !w.loaded) return;
+    w.text = els.code.value;
+    w.dirty = w.text !== w.original;
+    updateGutter(false);
+    refreshEditorChrome();
+    scheduleCursor();
+  }
+
+  /* ---------- Save ---------- */
+  function setSaveBusy(busy) {
+    els.commitMsg.disabled = busy;
+    els.saveCancel.disabled = busy;
+    els.saveConfirm.disabled = busy;
+    els.saveConfirm.textContent = busy ? 'Saving…' : 'Save to GitHub';
+    if (busy) els.saveForm.setAttribute('aria-busy', 'true');
+    else els.saveForm.removeAttribute('aria-busy');
+  }
+  function openSaveDialog() {
+    if (!state.currentPath) return;
+    const path = state.currentPath;
+    const w = state.working.get(path);
+    if (!w || !w.loaded || !w.dirty) { toast('No changes to save.'); return; }
+    state.savePath = path;
+    els.saveFile.textContent = path;
+    els.saveError.hidden = true; els.saveError.textContent = '';
+    els.commitMsg.value = defaultCommit(path);
+    setSaveBusy(false);
+    els.saveDialog.showModal();
+    els.saveCancel.focus();
+  }
+  async function handleSaveSubmit(e) {
+    e.preventDefault();
+    if (state.saving) return;
+    const path = state.savePath;
+    const w = path ? state.working.get(path) : null;
+    if (!path || !w) { els.saveDialog.close(); return; }
+    const message = els.commitMsg.value.trim() || defaultCommit(path);
+    const bytes = encoder.encode(w.text);
+    let content;
+    try { content = bytesToBase64(bytes); }
+    catch (err) { els.saveError.textContent = 'This file is too large to send.'; els.saveError.hidden = false; return; }
+    els.saveError.hidden = true;
+    state.saving = true;
+    setSaveBusy(true);
+    refreshEditorChrome();
+    let savedOk = false, conflict = false, errMsg = '';
+    try {
+      const res = await api(contentsPath(path), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: message, content: content, sha: w.sha, branch: state.branch })
+      });
+      const newSha = res && res.content && res.content.sha ? res.content.sha : null;
+      w.original = w.text;
+      w.dirty = false;
+      if (newSha) {
+        w.sha = newSha;
+        state.blobCache.set(newSha, bytes);
+        const entry = state.files.get(path);
+        if (entry) { entry.sha = newSha; entry.size = bytes.length; }
+      }
+      savedOk = true;
+    } catch (err) {
+      if (err.kind === 'conflict') conflict = true;
+      else errMsg = err.message || 'Could not save the file. Try again.';
+    } finally {
+      state.saving = false;
+      setSaveBusy(false);
+      refreshEditorChrome();
+    }
+    if (savedOk) {
+      els.saveDialog.close();
+      toast('Saved to GitHub.');
+    } else if (conflict) {
+      els.saveDialog.close();
+      openConflictDialog(path);
+    } else {
+      els.saveError.textContent = errMsg;
+      els.saveError.hidden = false;
+    }
+  }
+
+  /* ---------- Conflict handling ---------- */
+  function openConflictDialog(path) {
+    state.conflictPath = path;
+    els.conflictText.textContent = 'GitHub says ' + path + ' changed after you opened it. Nothing was saved. Your text is still in the editor.';
+    els.conflictError.hidden = true; els.conflictError.textContent = '';
+    els.conflictCopyBtn.disabled = false; els.conflictCopyBtn.textContent = 'Copy my text';
+    els.conflictLoadBtn.disabled = false; els.conflictLoadBtn.textContent = 'Load the GitHub copy';
+    els.conflictKeepBtn.disabled = false;
+    els.conflictDialog.showModal();
+  }
+  async function copyText(text) {
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); ok = true; }
+    } catch (e) { ok = false; }
+    if (!ok) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.remove();
+    }
+    return ok;
+  }
+  async function handleConflictCopy() {
+    const w = state.conflictPath ? state.working.get(state.conflictPath) : null;
+    if (!w) return;
+    els.conflictCopyBtn.disabled = true;
+    const ok = await copyText(w.text);
+    els.conflictCopyBtn.disabled = false;
+    if (ok) {
+      els.conflictError.hidden = true;
+      els.conflictCopyBtn.textContent = 'Copied';
+      setTimeout(() => { if (els.conflictDialog.open) els.conflictCopyBtn.textContent = 'Copy my text'; }, 1800);
+    } else {
+      els.conflictError.textContent = 'Could not copy. Select the text in the editor and copy it by hand.';
+      els.conflictError.hidden = false;
+    }
+  }
+  async function handleConflictLoad() {
+    const path = state.conflictPath;
+    if (!path) return;
+    els.conflictCopyBtn.disabled = true; els.conflictLoadBtn.disabled = true; els.conflictKeepBtn.disabled = true;
+    els.conflictLoadBtn.textContent = 'Loading…';
+    els.conflictError.hidden = true;
+    try {
+      const meta = await api(contentsPath(path) + '?ref=' + encodeURIComponent(state.branch));
+      if (!meta || Array.isArray(meta)) throw new Error('GitHub sent an unexpected answer for this file.');
+      let bytes;
+      if (meta.encoding === 'base64' && typeof meta.content === 'string' && meta.content.length > 0) bytes = base64ToBytes(meta.content);
+      else bytes = await getBlobBytes(meta.sha);
+      const text = decoder.decode(bytes);
+      let w = state.working.get(path);
+      if (w) { w.text = text; w.original = text; w.sha = meta.sha; w.dirty = false; w.loaded = true; }
+      else { w = { path: path, text: text, original: text, sha: meta.sha, dirty: false, loaded: true }; state.working.set(path, w); }
+      state.blobCache.set(meta.sha, bytes);
+      const entry = state.files.get(path);
+      if (entry) { entry.sha = meta.sha; entry.size = bytes.length; }
+      els.conflictDialog.close();
+      if (state.currentPath === path) loadEditorFromWorking(path);
+      toast('Loaded the latest copy from GitHub.');
+    } catch (err) {
+      els.conflictError.textContent = err.message || 'Could not load the file from GitHub.';
+      els.conflictError.hidden = false;
+    } finally {
+      els.conflictCopyBtn.disabled = false; els.conflictLoadBtn.disabled = false; els.conflictKeepBtn.disabled = false;
+      els.conflictLoadBtn.textContent = 'Load the GitHub copy';
+    }
+  }
+
+  /* ---------- Preview builder ---------- */
+  // This function is turned into text and runs inside the preview page.
+  // It must not use variables from the editor page.
+  function previewRuntime(config) {
+    var ORIGIN = config.origin;
+    var FILES = config.files || {};
+    var origFetch = window.fetch ? window.fetch.bind(window) : null;
+    function pathFor(input) {
+      try {
+        var raw = (typeof Request !== 'undefined' && input instanceof Request) ? input.url : String(input);
+        var u = new URL(raw, document.baseURI);
+        if (u.origin !== ORIGIN) return null;
+        var p = u.pathname.replace(/^\/+/, '');
+        try { p = decodeURIComponent(p); } catch (e) { /* keep encoded */ }
+        if (Object.prototype.hasOwnProperty.call(FILES, p)) return { path: p, exists: true };
+        var withIndex = p ? (p.replace(/\/+$/, '') + '/index.html') : 'index.html';
+        if (Object.prototype.hasOwnProperty.call(FILES, withIndex)) return { path: withIndex, exists: true };
+        return { path: p, exists: false };
+      } catch (e) { return null; }
+    }
+    function notFound(path) {
+      return new Response('File not found in the repo: ' + path, { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+    if (origFetch) {
+      window.fetch = function (input, init) {
+        var hit = pathFor(input);
+        if (!hit) return origFetch(input, init);
+        var target = FILES[hit.path];
+        if (!target) return Promise.resolve(notFound(hit.path));
+        if (typeof Request !== 'undefined' && input instanceof Request) return origFetch(new Request(target, input), init);
+        return origFetch(target, init);
+      };
+    }
+    var XHR = window.XMLHttpRequest;
+    if (XHR && XHR.prototype && XHR.prototype.open) {
+      var origOpen = XHR.prototype.open;
+      XHR.prototype.open = function (method, url) {
+        var hit = pathFor(url);
+        if (hit && hit.exists) {
+          var args = Array.prototype.slice.call(arguments);
+          args[1] = FILES[hit.path];
+          return origOpen.apply(this, args);
+        }
+        return origOpen.apply(this, arguments);
+      };
+    }
+    document.addEventListener('click', function (ev) {
+      var node = ev.target;
+      var a = node && node.closest ? node.closest('a[data-pocket-open]') : null;
+      if (!a) return;
+      ev.preventDefault();
+      var p = a.getAttribute('data-pocket-open');
+      if (p) parent.postMessage({ source: 'pocket-editor-preview', type: 'open', path: p }, '*');
+    }, true);
+    function report(message) {
+      try { parent.postMessage({ source: 'pocket-editor-preview', type: 'error', message: String(message).slice(0, 300) }, '*'); } catch (e) { /* no parent */ }
+    }
+    window.addEventListener('error', function (ev) {
+      report(ev && ev.message ? ev.message : 'Script error');
+    });
+    window.addEventListener('unhandledrejection', function (ev) {
+      var reason = ev && ev.reason;
+      var msg = reason && reason.message ? reason.message : String(reason || 'Promise failed');
+      report('Promise failed: ' + msg);
+    });
+  }
+
+  function jsonForScript(value) {
+    return JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  }
+  function isCssPath(p) { return /\.css$/i.test(p); }
+  function isHtmlPath(p) { return /\.html?$/i.test(p); }
+  function isJsModulePath(p) { return JS_MODULE_RE.test(p); }
+  function mimeFor(p) {
+    const ext = extOf(p);
+    if (ext === 'html' || ext === 'htm') return 'text/html';
+    if (ext === 'js' || ext === 'mjs' || ext === 'cjs') return 'text/javascript';
+    if (ext === 'css') return 'text/css';
+    if (ext === 'json') return 'application/json';
+    if (ext === 'svg') return 'image/svg+xml';
+    if (ext === 'png') return 'image/png';
+    if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+    if (ext === 'gif') return 'image/gif';
+    if (ext === 'webp') return 'image/webp';
+    if (ext === 'ico') return 'image/x-icon';
+    if (ext === 'woff2') return 'font/woff2';
+    if (ext === 'woff') return 'font/woff';
+    if (ext === 'ttf') return 'font/ttf';
+    if (ext === 'mp3') return 'audio/mpeg';
+    if (ext === 'mp4') return 'video/mp4';
+    if (ext === 'md' || ext === 'txt' || ext === 'obj') return 'text/plain';
+    return 'application/octet-stream';
+  }
+
+  function resolveFromDir(dir, ref) {
+    const s = String(ref || '').trim();
+    if (!s || s.charAt(0) === '#' || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(s)) return null;
+    let u;
+    try { u = new URL(s, 'https://fixture.invalid/' + (dir ? encodeVirtual(dir) + '/' : '')); } catch (e) { return null; }
+    if (u.origin !== 'https://fixture.invalid') return null;
+    return { path: safeDecode(u.pathname.replace(/^\/+/, '')) };
+  }
+  function resolveModuleSpec(modulePath, spec) {
+    const s = String(spec || '').trim();
+    if (!s || (s.charAt(0) !== '.' && s.charAt(0) !== '/')) return null;
+    let u;
+    try { u = new URL(s, 'https://fixture.invalid/' + encodeVirtual(modulePath)); } catch (e) { return null; }
+    if (u.origin !== 'https://fixture.invalid') return null;
+    return { path: safeDecode(u.pathname.replace(/^\/+/, '')) };
+  }
+
+  function rewriteCssUrls(css, baseDir, blobUrls) {
+    return css.replace(/url\(\s*(['"]?)([^'")]*?)\1\s*\)/gi, (match, quote, ref) => {
+      if (!ref || /^(?:data:|blob:|https?:|\/\/|#)/i.test(ref.trim())) return match;
+      const r = resolveFromDir(baseDir, ref.trim());
+      if (!r || !blobUrls[r.path]) return match;
+      return 'url("' + blobUrls[r.path] + '")';
+    });
+  }
+
+  /* Find import and export ... from specifiers, skipping comments, strings, templates and regexes. */
+  function rewriteModuleSpecifiers(code, modulePath) {
+    const n = code.length;
+    const reps = [];
+    let i = 0, prev = '';
+    function isIdStart(ch) { return !!ch && ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_' || ch === '$'); }
+    function isIdPart(ch) { return !!ch && (isIdStart(ch) || (ch >= '0' && ch <= '9')); }
+    function skipLineComment(j) { while (j < n && code[j] !== '\n' && code[j] !== '\r') j++; return j; }
+    function skipBlockComment(j) { const e = code.indexOf('*/', j + 2); return e === -1 ? n : e + 2; }
+    function skipString(j) {
+      const q = code[j]; let k = j + 1;
+      while (k < n) {
+        const ch = code[k];
+        if (ch === '\\') { k += 2; continue; }
+        if (ch === q) return k + 1;
+        if (ch === '\n' || ch === '\r') return k;
+        k++;
+      }
+      return n;
+    }
+    function skipRegex(j) {
+      let k = j + 1, inClass = false;
+      while (k < n) {
+        const ch = code[k];
+        if (ch === '\\') { k += 2; continue; }
+        if (ch === '\n' || ch === '\r') return j + 1;
+        if (ch === '[') inClass = true;
+        else if (ch === ']') inClass = false;
+        else if (ch === '/' && !inClass) { k++; while (k < n && isIdPart(code[k])) k++; return k; }
+        k++;
+      }
+      return n;
+    }
+    function skipBraced(k) {
+      let depth = 1;
+      while (k < n && depth > 0) {
+        const ch = code[k];
+        if (ch === '/' && code[k + 1] === '/') { k = skipLineComment(k + 2); continue; }
+        if (ch === '/' && code[k + 1] === '*') { k = skipBlockComment(k); continue; }
+        if (ch === '"' || ch === "'") { k = skipString(k); continue; }
+        if (ch === '`') { k = skipTemplate(k); continue; }
+        if (ch === '{') depth++;
+        else if (ch === '}') { depth--; if (depth === 0) return k + 1; }
+        k++;
+      }
+      return k;
+    }
+    function skipTemplate(j) {
+      let k = j + 1;
+      while (k < n) {
+        const ch = code[k];
+        if (ch === '\\') { k += 2; continue; }
+        if (ch === '`') return k + 1;
+        if (ch === '$' && code[k + 1] === '{') { k = skipBraced(k + 2); continue; }
+        k++;
+      }
+      return n;
+    }
+    function skipTrivia(j) {
+      for (;;) {
+        while (j < n && /\s/.test(code[j])) j++;
+        if (code[j] === '/' && code[j + 1] === '/') { j = skipLineComment(j + 2); continue; }
+        if (code[j] === '/' && code[j + 1] === '*') { j = skipBlockComment(j); continue; }
+        return j;
+      }
+    }
+    function readQuoted(j) {
+      const q = code[j]; let k = j + 1;
+      while (k < n) {
+        const ch = code[k];
+        if (ch === '\\') { k += 2; continue; }
+        if (ch === q) return { contentStart: j + 1, contentEnd: k, next: k + 1 };
+        if (ch === '\n' || ch === '\r') return null;
+        k++;
+      }
+      return null;
+    }
+    function addSpec(spec) {
+      if (!spec) return;
+      const raw = code.slice(spec.contentStart, spec.contentEnd);
+      const ref = resolveModuleSpec(modulePath, raw);
+      if (!ref) return;
+      reps.push({ start: spec.contentStart, end: spec.contentEnd, value: virtualUrl(ref.path) });
+    }
+    function expectWord(k, word) {
+      k = skipTrivia(k);
+      if (code.slice(k, k + word.length) === word && !isIdPart(code[k + word.length] || '')) return k + word.length;
+      return -1;
+    }
+    function readFromAt(k) {
+      const a = expectWord(k, 'from');
+      if (a === -1) return null;
+      const p = skipTrivia(a);
+      if (code[p] === '"' || code[p] === "'") return readQuoted(p);
+      return null;
+    }
+    function skipBalancedBrace(k) {
+      let depth = 0;
+      while (k < n) {
+        k = skipTrivia(k);
+        if (k >= n) return n;
+        const ch = code[k];
+        if (ch === '"' || ch === "'") { k = skipString(k); continue; }
+        if (ch === '`') { k = skipTemplate(k); continue; }
+        if (ch === '{') { depth++; k++; continue; }
+        if (ch === '}') { depth--; k++; if (depth === 0) return k; continue; }
+        k++;
+      }
+      return n;
+    }
+    function readIdent(k) {
+      if (!isIdStart(code[k])) return -1;
+      k++; while (k < n && isIdPart(code[k])) k++;
+      return k;
+    }
+    function importClauseSpec(k) {
+      k = skipTrivia(k);
+      if (code[k] === '"' || code[k] === "'") return readQuoted(k);
+      if (isIdStart(code[k])) {
+        k = skipTrivia(readIdent(k));
+        if (code[k] === ',') k = skipTrivia(k + 1);
+        else return readFromAt(k);
+      }
+      if (code[k] === '*') {
+        const a = expectWord(skipTrivia(k + 1), 'as');
+        if (a === -1) return null;
+        const id = readIdent(skipTrivia(a));
+        if (id === -1) return null;
+        return readFromAt(id);
+      }
+      if (code[k] === '{') return readFromAt(skipTrivia(skipBalancedBrace(k)));
+      return null;
+    }
+    function exportClauseSpec(k) {
+      k = skipTrivia(k);
+      if (code[k] === '*') {
+        k = skipTrivia(k + 1);
+        const a = expectWord(k, 'as');
+        if (a !== -1) {
+          const id = readIdent(skipTrivia(a));
+          if (id === -1) return null;
+          k = id;
+        }
+        return readFromAt(k);
+      }
+      if (code[k] === '{') return readFromAt(skipTrivia(skipBalancedBrace(k)));
+      return null;
+    }
+    function regexAllowed(p) {
+      if (!p) return true;
+      if (p === 'str' || p === 'num' || p === 'regex' || p === ')' || p === ']' || p === '}') return false;
+      if (isIdStart(p.charAt(0))) return ['return', 'throw', 'case', 'delete', 'void', 'typeof', 'instanceof', 'in', 'of', 'yield', 'await', 'else', 'do'].includes(p);
+      return true;
+    }
+    while (i < n) {
+      const ch = code[i];
+      if (ch === '/' && code[i + 1] === '/') { i = skipLineComment(i + 2); continue; }
+      if (ch === '/' && code[i + 1] === '*') { i = skipBlockComment(i); continue; }
+      if (ch === '"' || ch === "'") { i = skipString(i); prev = 'str'; continue; }
+      if (ch === '`') { i = skipTemplate(i); prev = 'str'; continue; }
+      if (ch === '/') {
+        if (regexAllowed(prev)) { i = skipRegex(i); prev = 'regex'; }
+        else { i++; prev = '/'; }
+        continue;
+      }
+      if (ch >= '0' && ch <= '9') {
+        let j = i + 1;
+        while (j < n && /[0-9a-fA-FxXoObBn._]/.test(code[j])) j++;
+        i = j; prev = 'num'; continue;
+      }
+      if (isIdStart(ch)) {
+        let j = i + 1; while (j < n && isIdPart(code[j])) j++;
+        const word = code.slice(i, j);
+        if ((word === 'import' || word === 'export') && prev !== '.') {
+          const after = skipTrivia(j);
+          if (word === 'import' && code[after] === '.') { i = after + 1; prev = '.'; continue; }
+          if (word === 'import' && code[after] === '(') {
+            const p = skipTrivia(after + 1);
+            if (code[p] === '"' || code[p] === "'") {
+              const s = readQuoted(p);
+              if (s) { addSpec(s); i = s.next; prev = 'str'; continue; }
+            }
+            i = after + 1; prev = '('; continue;
+          }
+          const spec = word === 'import' ? importClauseSpec(after) : exportClauseSpec(after);
+          if (spec) { addSpec(spec); i = spec.next; prev = 'str'; continue; }
+        }
+        prev = word; i = j; continue;
+      }
+      if (!/\s/.test(ch)) prev = ch;
+      i++;
+    }
+    if (!reps.length) return code;
+    let out = code;
+    for (let r = reps.length - 1; r >= 0; r--) {
+      const rep = reps[r];
+      out = out.slice(0, rep.start) + rep.value + out.slice(rep.end);
+    }
+    return out;
+  }
+
+  function buildTextPreview(path, bytes) {
+    const text = decoder.decode(bytes || new Uint8Array());
+    const css = 'html{background:#0c1118;color:#e8eef5}body{margin:0;padding:14px 12px 40px}pre{margin:0;font:14px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto}.note{margin-bottom:12px;padding:10px 12px;border:1px solid #2a394b;border-radius:10px;background:#192431;color:#a0b0c1;font:13px/1.45 system-ui,sans-serif}';
+    return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + escapeHtml(path) + '</title><style>' + css + '</style></head><body><div class="note">This is a text preview of ' + escapeHtml(path) + '. It is not an HTML page.</div><pre>' + escapeHtml(text) + '</pre></body></html>';
+  }
+
+  function buildPreviewDocument(path, prepared) {
+    if (!isHtmlPath(path)) return { html: buildTextPreview(path, prepared.get(path)), urls: [] };
+    const urls = [];
+    const blobUrls = Object.create(null);
+    function makeUrl(parts, type) {
+      const u = URL.createObjectURL(new Blob(parts, { type: type }));
+      urls.push(u);
+      return u;
+    }
+
+    // 1. Plain files (images, fonts, JSON, HTML and so on).
+    for (const [p, bytes] of prepared) {
+      if (isCssPath(p) || isJsModulePath(p)) continue;
+      blobUrls[p] = makeUrl([bytes], mimeFor(p));
+    }
+
+    // 2. CSS files, with local url() and @import refs pointed at blob URLs.
+    const cssSeen = new Set();
+    function ensureCss(cssPath) {
+      if (blobUrls[cssPath]) return blobUrls[cssPath];
+      if (cssSeen.has(cssPath)) return '';
+      cssSeen.add(cssPath);
+      if (!prepared.has(cssPath)) return '';
+      const baseDir = dirOf(cssPath);
+      let text = decoder.decode(prepared.get(cssPath));
+      text = text.replace(/(@import\s+)(?:url\(\s*)?(['"])([^'"]+)\2\s*\)?/gi, (match, pre, q, ref) => {
+        const r = resolveFromDir(baseDir, ref.trim());
+        if (!r || !prepared.has(r.path)) return match;
+        if (isCssPath(r.path)) {
+          const target = ensureCss(r.path);
+          return target ? pre + 'url("' + target + '")' : match;
+        }
+        return blobUrls[r.path] ? pre + 'url("' + blobUrls[r.path] + '")' : match;
+      });
+      text = rewriteCssUrls(text, baseDir, blobUrls);
+      blobUrls[cssPath] = makeUrl([text], 'text/css');
+      return blobUrls[cssPath];
+    }
+    for (const p of prepared.keys()) if (isCssPath(p)) ensureCss(p);
+
+    // 3. JavaScript modules, with relative import and export specifiers pointed at virtual URLs.
+    for (const [p, bytes] of prepared) {
+      if (!isJsModulePath(p)) continue;
+      const code = rewriteModuleSpecifiers(decoder.decode(bytes), p);
+      blobUrls[p] = makeUrl([code], 'text/javascript');
+    }
+
+    const importMap = { imports: {} };
+    for (const p of prepared.keys()) {
+      if (isJsModulePath(p) && blobUrls[p]) importMap.imports[virtualUrl(p)] = blobUrls[p];
+    }
+
+    // 4. Rewrite the HTML page itself.
+    const baseDir = dirOf(path);
+    const baseHref = PREVIEW_ORIGIN + '/' + (baseDir ? encodeVirtual(baseDir) + '/' : '');
+    const htmlText = decoder.decode(prepared.get(path) || new Uint8Array());
+    const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+    const toArray = (list) => Array.prototype.slice.call(list);
+    const blobFor = (ref) => { const r = resolveFromDir(baseDir, ref); return r ? (blobUrls[r.path] || '') : ''; };
+
+    toArray(doc.querySelectorAll('base')).forEach((n) => n.remove());
+    toArray(doc.querySelectorAll('meta[http-equiv]')).forEach((m) => {
+      if (/content-security-policy/i.test(m.getAttribute('http-equiv') || '')) m.remove();
+    });
+
+    toArray(doc.querySelectorAll('link[href]')).forEach((link) => {
+      const rel = (link.getAttribute('rel') || '').toLowerCase();
+      if (rel.split(/\s+/).includes('modulepreload') || rel.includes('preconnect') || rel.includes('dns-prefetch')) { link.remove(); return; }
+      const url = blobFor(link.getAttribute('href') || '');
+      if (url) link.setAttribute('href', url);
+    });
+
+    toArray(doc.querySelectorAll('script[src]')).forEach((s) => {
+      const src = s.getAttribute('src') || '';
+      const r = resolveFromDir(baseDir, src);
+      const url = r && blobUrls[r.path];
+      const type = (s.getAttribute('type') || '').trim().toLowerCase();
+      if (type === 'module') {
+        const ns = doc.createElement('script');
+        ns.setAttribute('type', 'module');
+        for (const attr of toArray(s.attributes)) {
+          if (!['src', 'type', 'integrity', 'crossorigin', 'referrerpolicy'].includes(attr.name)) ns.setAttribute(attr.name, attr.value);
+        }
+        if (url && isJsModulePath(r.path)) ns.textContent = 'import ' + JSON.stringify(virtualUrl(r.path)) + ';';
+        else ns.textContent = 'throw new Error(' + JSON.stringify('Preview could not find ' + src) + ');';
+        s.replaceWith(ns);
+      } else if (url) {
+        s.setAttribute('src', url);
+        s.removeAttribute('integrity');
+        s.removeAttribute('crossorigin');
+      } else if (r) {
+        const ns = doc.createElement('script');
+        ns.textContent = 'throw new Error(' + JSON.stringify('Preview could not find ' + src) + ');';
+        s.replaceWith(ns);
+      }
+    });
+
+    const attrPairs = [['img', 'src'], ['source', 'src'], ['video', 'src'], ['video', 'poster'], ['audio', 'src'], ['track', 'src'], ['embed', 'src'], ['object', 'data'], ['input', 'src'], ['iframe', 'src']];
+    for (const pair of attrPairs) {
+      toArray(doc.querySelectorAll(pair[0] + '[' + pair[1] + ']')).forEach((node) => {
+        const url = blobFor(node.getAttribute(pair[1]) || '');
+        if (url) node.setAttribute(pair[1], url);
+      });
+    }
+    toArray(doc.querySelectorAll('[srcset]')).forEach((node) => {
+      const value = node.getAttribute('srcset') || '';
+      const next = value.split(',').map((part) => {
+        const m = part.trim().match(/^(\S+)(\s+[\s\S]*)?$/);
+        if (!m) return part;
+        const url = blobFor(m[1]);
+        return url ? url + (m[2] || '') : part;
+      }).join(', ');
+      if (next !== value) node.setAttribute('srcset', next);
+    });
+
+    function rewriteCssImports(css) {
+      return css.replace(/(@import\s+)(?:url\(\s*)?(['"])([^'"]+)\2\s*\)?/gi, (match, pre, q, ref) => {
+        const r = resolveFromDir(baseDir, ref.trim());
+        if (!r || !blobUrls[r.path]) return match;
+        return pre + 'url("' + blobUrls[r.path] + '")';
+      });
+    }
+    toArray(doc.querySelectorAll('style')).forEach((node) => {
+      const next = rewriteCssUrls(rewriteCssImports(node.textContent || ''), baseDir, blobUrls);
+      if (next !== node.textContent) node.textContent = next;
+    });
+    toArray(doc.querySelectorAll('[style]')).forEach((node) => {
+      const raw = node.getAttribute('style') || '';
+      const next = rewriteCssUrls(raw, baseDir, blobUrls);
+      if (next !== raw) node.setAttribute('style', next);
+    });
+
+    toArray(doc.querySelectorAll('a[href]')).forEach((a) => {
+      const raw = a.getAttribute('href') || '';
+      const r = resolveFromDir(baseDir, raw);
+      if (r && blobUrls[r.path]) {
+        a.setAttribute('data-pocket-open', r.path);
+        a.setAttribute('href', '#');
+      }
+    });
+
+    let head = doc.head;
+    if (!head) {
+      head = doc.createElement('head');
+      doc.documentElement.insertBefore(head, doc.documentElement.firstChild);
+    }
+    const baseEl = doc.createElement('base');
+    baseEl.setAttribute('href', baseHref);
+    const mapEl = doc.createElement('script');
+    mapEl.setAttribute('type', 'importmap');
+    mapEl.textContent = jsonForScript(importMap);
+    const runtimeEl = doc.createElement('script');
+    runtimeEl.textContent = '(' + previewRuntime.toString() + ')(' + jsonForScript({ origin: PREVIEW_ORIGIN, files: Object.assign({}, blobUrls) }) + ');';
+    head.insertBefore(runtimeEl, head.firstChild);
+    head.insertBefore(mapEl, head.firstChild);
+    head.insertBefore(baseEl, head.firstChild);
+
+    return { html: '<!doctype html>\n' + doc.documentElement.outerHTML, urls: urls };
+  }
+
+  /* ---------- Preview flow ---------- */
+  function releasePreviewUrls() {
+    if (!state.previewUrls.length) return;
+    state.previewUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) { /* ignore */ } });
+    state.previewUrls = [];
+  }
+  function showPreviewFailure(message) {
+    const spinner = els.previewStatus.querySelector('.spinner');
+    if (spinner) spinner.hidden = true;
+    els.previewStatus.hidden = false;
+    els.previewStatusText.textContent = 'Could not open the preview. ' + (message || 'Try again.');
+    els.previewRetry.hidden = false;
+    els.previewFrame.classList.remove('ready');
+  }
+  function showPreviewError(message) {
+    els.previewError.textContent = 'Preview error: ' + String(message || 'Script error').slice(0, 300);
+    els.previewError.hidden = false;
+  }
+  async function collectPreviewFiles(gen) {
+    const entries = Array.from(state.files.values());
+    const prepared = new Map();
+    const pending = [];
+    let done = 0;
+    for (const entry of entries) {
+      const w = state.working.get(entry.path);
+      if (w && w.loaded) { prepared.set(entry.path, encoder.encode(w.text)); done++; }
+      else if (state.blobCache.has(entry.sha)) { prepared.set(entry.path, state.blobCache.get(entry.sha)); done++; }
+      else pending.push(entry);
+    }
+    const total = entries.length;
+    if (pending.length) els.previewStatusText.textContent = 'Loading preview files… ' + done + ' / ' + total;
+    let next = 0;
+    async function worker() {
+      while (next < pending.length) {
+        const entry = pending[next++];
+        if (gen !== state.previewGen) return;
+        const bytes = await getBlobBytes(entry.sha);
+        prepared.set(entry.path, bytes);
+        done++;
+        if (gen === state.previewGen) els.previewStatusText.textContent = 'Loading preview files… ' + done + ' / ' + total;
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker));
+    if (gen !== state.previewGen) return null;
+    return prepared;
+  }
+  async function openPreview(path) {
+    if (!state.connected) return;
+    const target = path || state.currentPath;
+    if (!target || !state.files.has(target)) { toast('This file is not in the repo.'); return; }
+    els.code.blur();
+    state.previewGen++;
+    const gen = state.previewGen;
+    state.previewOpen = true;
+    state.previewPath = target;
+    state.previewLoadGen = -1;
+    els.previewOverlay.hidden = false;
+    els.previewTitle.textContent = target;
+    els.previewError.hidden = true; els.previewError.textContent = '';
+    els.previewFrame.classList.remove('ready');
+    els.previewFrame.srcdoc = '<!doctype html><html><body style="background:#0a0f15"></body></html>';
+    els.previewStatus.hidden = false;
+    els.previewRetry.hidden = true;
+    els.previewStatusText.textContent = 'Loading preview…';
+    const spinner = els.previewStatus.querySelector('.spinner');
+    if (spinner) spinner.hidden = false;
+    try {
+      const prepared = await collectPreviewFiles(gen);
+      if (gen !== state.previewGen) return;
+      els.previewStatusText.textContent = 'Building preview…';
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (gen !== state.previewGen) return;
+      const built = buildPreviewDocument(target, prepared);
+      if (gen !== state.previewGen) { built.urls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (e) { /* ignore */ } }); return; }
+      releasePreviewUrls();
+      state.previewUrls = built.urls;
+      state.previewLoadGen = gen;
+      els.previewFrame.srcdoc = built.html;
+    } catch (err) {
+      if (gen !== state.previewGen) return;
+      showPreviewFailure(err && err.message ? err.message : 'Try again.');
+    }
+  }
+  function closePreview() {
+    state.previewGen++;
+    state.previewOpen = false;
+    state.previewLoadGen = -1;
+    state.previewPath = null;
+    els.previewOverlay.hidden = true;
+    els.previewError.hidden = true;
+    els.previewFrame.classList.remove('ready');
+    els.previewFrame.srcdoc = '';
+    releasePreviewUrls();
+    if (state.currentPath && !els.playBtn.disabled) els.playBtn.focus();
+  }
+
+  /* ---------- Menu ---------- */
+  function resetForgetButton() {
+    state.menuForgetArmed = false;
+    els.menuForgetBtn.classList.remove('confirming');
+    els.menuForgetLabel.textContent = 'Forget token on this phone';
+  }
+  function openMenu() {
+    resetForgetButton();
+    els.menuMeta.replaceChildren();
+    const addLine = (label, value) => {
+      const div = document.createElement('div');
+      const b = document.createElement('b'); b.textContent = label;
+      div.appendChild(b);
+      div.appendChild(document.createTextNode(value));
+      els.menuMeta.appendChild(div);
+    };
+    addLine('Repo: ', OWNER + '/' + REPO_NAME);
+    addLine('Branch: ', state.branch);
+    addLine('Token: ', state.storageOk ? 'saved on this phone' : 'kept only until this tab closes');
+    els.menuDialog.showModal();
+  }
+  function forgetToken() {
+    store.clear();
+    state.token = '';
+    state.connected = false;
+    state.working.clear();
+    state.blobCache.clear();
+    state.files.clear();
+    state.dirs.clear();
+    state.currentDir = '';
+    state.currentPath = null;
+    state.openReq++;
+    state.previewGen++;
+    state.previewOpen = false;
+    state.previewPath = null;
+    releasePreviewUrls();
+    els.previewOverlay.hidden = true;
+    els.previewFrame.srcdoc = '';
+    els.code.value = '';
+    els.code.disabled = true;
+    els.tokenInput.value = '';
+    els.tokenCard.hidden = false;
+    els.savedTokenPanel.hidden = true;
+    resetShowToken();
+    showGate();
+  }
+
+  /* ---------- Events ---------- */
+  els.tokenShowBtn.addEventListener('click', () => {
+    const show = els.tokenInput.type === 'password';
+    els.tokenInput.type = show ? 'text' : 'password';
+    els.tokenShowBtn.textContent = show ? 'Hide' : 'Show';
+    els.tokenShowBtn.setAttribute('aria-pressed', show ? 'true' : 'false');
+    els.tokenShowBtn.setAttribute('aria-label', show ? 'Hide token' : 'Show token');
+  });
+  els.tokenForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (state.gateBusy) return;
+    const token = els.tokenInput.value.trim();
+    if (!token) {
+      els.gateError.textContent = 'Paste your token first.';
+      els.gateError.hidden = false;
+      els.tokenInput.focus();
+      return;
+    }
+    attemptConnect(token, false);
+  });
+  els.retrySavedBtn.addEventListener('click', () => { if (!state.gateBusy) attemptConnect(store.read(), true); });
+  els.newTokenBtn.addEventListener('click', () => {
+    els.savedTokenPanel.hidden = true;
+    els.tokenCard.hidden = false;
+    els.gateError.hidden = true; els.gateError.textContent = '';
+    els.tokenInput.value = '';
+    resetShowToken();
+    els.tokenInput.focus();
+  });
+
+  els.refreshBtn.addEventListener('click', refreshFiles);
+  els.menuBtn.addEventListener('click', openMenu);
+  els.upBtn.addEventListener('click', () => { if (state.currentDir) openFolder(parentDir(state.currentDir)); });
+  els.fileList.addEventListener('scroll', () => { state.fileListScroll = els.fileList.scrollTop; }, { passive: true });
+  els.backToFilesBtn.addEventListener('click', backToFiles);
+  els.playBtn.addEventListener('click', () => { if (state.currentPath) openPreview(state.currentPath); });
+  els.saveBtn.addEventListener('click', openSaveDialog);
+  els.editorErrorRetry.addEventListener('click', () => { if (state.editorErrorPath) openFile(state.editorErrorPath, { reload: true }); });
+  els.editorErrorBack.addEventListener('click', backToFiles);
+
+  els.code.addEventListener('input', onCodeInput);
+  els.code.addEventListener('scroll', () => { els.gutterInner.style.transform = 'translateY(' + (-els.code.scrollTop) + 'px)'; }, { passive: true });
+  els.code.addEventListener('keyup', scheduleCursor);
+  els.code.addEventListener('click', scheduleCursor);
+  els.code.addEventListener('focus', scheduleCursor);
+  document.addEventListener('selectionchange', () => { if (document.activeElement === els.code) scheduleCursor(); });
+  els.code.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      let inserted = false;
+      try { inserted = document.execCommand('insertText', false, '  '); } catch (err) { inserted = false; }
+      if (!inserted) {
+        const start = els.code.selectionStart, end = els.code.selectionEnd;
+        els.code.setRangeText('  ', start, end, 'end');
+        els.code.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 's' || e.key === 'S')) {
+      e.preventDefault();
+      if (!els.saveBtn.disabled) openSaveDialog();
+      else toast('No changes to save.');
+    }
+  });
+
+  els.saveForm.addEventListener('submit', handleSaveSubmit);
+  els.saveCancel.addEventListener('click', () => { if (!state.saving) els.saveDialog.close(); });
+  els.saveDialog.addEventListener('cancel', (e) => { if (state.saving) e.preventDefault(); });
+  els.saveDialog.addEventListener('click', (e) => { if (e.target === els.saveDialog && !state.saving) els.saveDialog.close(); });
+  els.saveDialog.addEventListener('close', () => { state.savePath = null; });
+
+  els.conflictCopyBtn.addEventListener('click', handleConflictCopy);
+  els.conflictLoadBtn.addEventListener('click', handleConflictLoad);
+  els.conflictKeepBtn.addEventListener('click', () => els.conflictDialog.close());
+  els.conflictDialog.addEventListener('close', () => { state.conflictPath = null; });
+
+  els.menuRefreshBtn.addEventListener('click', () => { els.menuDialog.close(); refreshFiles(); });
+  els.menuCloseBtn.addEventListener('click', () => els.menuDialog.close());
+  els.menuForgetBtn.addEventListener('click', () => {
+    if (!state.menuForgetArmed) {
+      state.menuForgetArmed = true;
+      els.menuForgetBtn.classList.add('confirming');
+      els.menuForgetLabel.textContent = 'Tap again to forget the token';
+      return;
+    }
+    els.menuDialog.close();
+    forgetToken();
+  });
+  els.menuDialog.addEventListener('close', resetForgetButton);
+  els.menuDialog.addEventListener('click', (e) => { if (e.target === els.menuDialog) els.menuDialog.close(); });
+
+  els.previewClose.addEventListener('click', closePreview);
+  els.previewReload.addEventListener('click', () => { if (state.previewPath) openPreview(state.previewPath); });
+  els.previewRetry.addEventListener('click', () => { if (state.previewPath) openPreview(state.previewPath); });
+  els.previewError.addEventListener('click', () => { els.previewError.hidden = true; });
+  els.previewFrame.addEventListener('load', () => {
+    if (!state.previewOpen || state.previewLoadGen !== state.previewGen) return;
+    els.previewFrame.classList.add('ready');
+    els.previewStatus.hidden = true;
+  });
+
+  window.addEventListener('message', (ev) => {
+    if (!state.previewOpen || ev.source !== els.previewFrame.contentWindow) return;
+    const data = ev.data;
+    if (!data || data.source !== 'pocket-editor-preview') return;
+    if (data.type === 'error') {
+      showPreviewError(data.message);
+    } else if (data.type === 'open' && typeof data.path === 'string' && state.files.has(data.path)) {
+      openPreview(data.path);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.previewOpen) { e.preventDefault(); closePreview(); }
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    for (const w of state.working.values()) {
+      if (w.dirty) { e.preventDefault(); e.returnValue = ''; return ''; }
+    }
+  });
+
+  boot();
+})();
+</script>
+</body>
+</html>
