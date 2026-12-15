@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#151517">
+<title>Buffy apps</title>
+<style>
+  :root{
+    --bg:#151517; --panel:#1e1e22; --line:#2c2c31; --ink:#f1ede6;
+    --dim:#918d87; --accent:#e0464a;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; height:100%; background:var(--bg); color:var(--ink);
+    font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;}
+  body{padding:18px 16px calc(18px + env(safe-area-inset-bottom));}
+  h1{font-size:22px; margin:0 0 4px; letter-spacing:.2px}
+  p.sub{margin:0 0 16px; color:var(--dim); font-size:14px}
+  .card{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; margin:0 0 12px}
+  .card h2{font-size:15px; margin:0 0 8px; font-weight:600}
+  .card p{margin:0 0 10px; color:var(--dim); font-size:13px}
+  a.app{display:flex; align-items:center; justify-content:space-between; gap:10px;
+    padding:14px 14px; border-radius:12px; background:#26262b; color:var(--ink);
+    text-decoration:none; font-size:17px; font-weight:600; margin-bottom:10px; border:1px solid var(--line)}
+  a.app:active{transform:scale(.99)}
+  a.app span.go{color:var(--accent); font-size:14px; font-weight:600}
+  a.app small{display:block; color:var(--dim); font-weight:400; font-size:13px; margin-top:2px}
+  #pad{position:relative; height:190px; border-radius:12px; background:#26262b;
+    border:1px dashed var(--line); touch-action:none; overflow:hidden; user-select:none}
+  #pad .hint{position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    color:var(--dim); font-size:14px; pointer-events:none}
+  #dot{position:absolute; width:34px; height:34px; margin:-17px 0 0 -17px; border-radius:50%;
+    background:var(--accent); opacity:0; pointer-events:none; transition:opacity .15s}
+  #dot.on{opacity:.9}
+  .row{display:flex; gap:10px; align-items:center; margin-top:12px}
+  button.tap{flex:0 0 auto; padding:12px 18px; font-size:16px; font-weight:600; color:#fff;
+    background:var(--accent); border:0; border-radius:11px}
+  button.tap:active{filter:brightness(.92)}
+  #read{font-size:14px; color:var(--dim)}
+  #read b{color:var(--ink)}
+</style>
+</head>
+<body>
+  <h1>Buffy apps</h1>
+  <p class="sub">Open this file and tap Play to preview.</p>
+
+  <div class="card">
+    <h2>Does the preview work?</h2>
+    <p>Drag a finger in the box. Then tap the button.</p>
+    <div id="pad"><div class="hint">drag here</div><div id="dot"></div></div>
+    <div class="row">
+      <button class="tap" id="tapbtn">Tap me</button>
+      <div id="read">taps: <b id="n">0</b> &nbsp; last: <b id="xy">-</b></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Apps in this folder</h2>
+    <p>Each app has its own folder. New ones will be added here.</p>
+    <a class="app" href="apps/ember-map.html"><span>Ember — map<small>draw a town from the top down</small></span><span class="go">open</span></a>
+  </div>
+
+<script>
+(function(){
+  var pad = document.getElementById('pad'), dot = document.getElementById('dot');
+  var xy = document.getElementById('xy'), n = document.getElementById('n'), count = 0;
+  function show(e){
+    var r = pad.getBoundingClientRect();
+    var x = Math.round(e.clientX - r.left), y = Math.round(e.clientY - r.top);
+    dot.style.left = x + 'px'; dot.style.top = y + 'px'; dot.classList.add('on');
+    xy.textContent = x + ', ' + y;
+  }
+  pad.addEventListener('pointerdown', function(e){ pad.setPointerCapture(e.pointerId); show(e); });
+  pad.addEventListener('pointermove', function(e){ if (e.pressure > 0 || e.buttons) show(e); });
+  pad.addEventListener('pointerup', function(){ dot.classList.remove('on'); });
+  pad.addEventListener('pointercancel', function(){ dot.classList.remove('on'); });
+  document.getElementById('tapbtn').addEventListener('click', function(){ count++; n.textContent = count; });
+})();
+</script>
+</body>
+</html>
