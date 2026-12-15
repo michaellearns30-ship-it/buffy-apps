@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#151517">
+<meta name="color-scheme" content="dark">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<title>Buffy Clipboard</title>
+<style>
+  :root{
+    --bg:#151517; --panel:#1e1e22; --panel-2:#26262b; --line:#2c2c31;
+    --ink:#f1ede6; --dim:#9a958e; --accent:#e0464a; --amber:#ffb454;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  body{min-height:100dvh;display:flex;flex-direction:column;max-width:640px;margin:0 auto;padding:calc(14px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom))}
+  button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+  button:active{transform:scale(.98)}
+  :focus-visible{outline:2px solid #7cc4ff;outline-offset:2px}
+  [hidden]{display:none !important}
+  header{position:sticky;top:0;z-index:5;background:linear-gradient(var(--bg) 88%,transparent);padding-bottom:8px}
+  .head-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  h1{font-size:23px;line-height:1.15;margin:0 0 3px;letter-spacing:.1px}
+  .sub{margin:0;color:var(--dim);font-size:13px}
+  .ghost{flex:none;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;font-weight:600;color:var(--ink)}
+  .primary{width:100%;margin-top:12px;padding:14px 16px;border:0;border-radius:13px;background:var(--accent);color:#fff;font-size:16px;font-weight:700}
+  .notice{margin-top:10px;padding:10px 12px;border-radius:11px;border:1px solid #6b3a3c;background:#2a1c1e;color:#f6d6d7;font-size:13.5px}
+  .notice.good{border-color:#2f5a42;background:#16261d;color:#cfeede}
+  .list{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
+  .card{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px}
+  .thumb{flex:none;width:54px;height:54px;border-radius:10px;overflow:hidden;background:var(--panel-2);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;color:var(--dim);letter-spacing:.4px}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .thumb.txt{color:var(--amber);font-size:17px;letter-spacing:0}
+  .thumb.file{font-size:10px}
+  .info{flex:1;min-width:0}
+  .title{font-size:14.5px;font-weight:600;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;word-break:break-word}
+  .meta{font-size:12px;color:var(--dim);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .acts{flex:none;display:flex;flex-direction:column;gap:6px}
+  .acts button{padding:7px 10px;min-width:64px;border-radius:9px;border:1px solid var(--line);background:var(--panel-2);font-size:12.5px;font-weight:600}
+  .acts .copy{color:#fff;border-color:#5a2f31;background:#3a2022}
+  .acts .del{color:#ff9a9a;border-color:#4a2c2f;background:#261b1d}
+  .empty{background:var(--panel);border:1px dashed var(--line);border-radius:14px;padding:22px 16px;text-align:center;margin-top:8px}
+  .empty h2{margin:8px 0 6px;font-size:17px}
+  .empty p{margin:0 0 8px;color:var(--dim);font-size:14px}
+  .empty b{color:var(--ink)}
+  .empty-icon{font-size:26px;color:var(--accent)}
+  footer{margin-top:auto;padding-top:22px;text-align:center}
+  .notice-line{font-size:12.5px;color:var(--dim);margin:0 0 4px}
+  .fine{font-size:11.5px;color:#77736e;margin:0}
+  .viewer{position:fixed;inset:0;z-index:20;background:rgba(8,8,9,.78);display:flex;align-items:flex-end;justify-content:center}
+  .viewer-in{width:100%;max-width:640px;max-height:92dvh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:18px 18px 0 0;padding:14px 14px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+  .viewer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .v-title{font-size:16px;font-weight:700}
+  .v-meta{font-size:12px;color:var(--dim);margin-top:2px;word-break:break-all}
+  .v-body img{display:block;max-width:100%;max-height:58dvh;margin:0 auto;border-radius:10px;background:#111}
+  .v-caption{font-size:13px;color:var(--dim);margin-top:8px;white-space:pre-wrap;word-break:break-word}
+  .v-body pre{margin:0;white-space:pre-wrap;word-break:break-word;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--panel-2);border:1px solid var(--line);border-radius:11px;padding:12px;max-height:52dvh;overflow:auto;user-select:text;-webkit-user-select:text}
+  .v-body .filenote{color:var(--dim);font-size:14px;background:var(--panel-2);border:1px solid var(--line);border-radius:11px;padding:14px;text-align:center;word-break:break-word}
+  .v-actions{display:flex;gap:8px;flex-wrap:wrap}
+  .v-actions button{flex:1 1 auto;padding:12px;border-radius:11px;border:1px solid var(--line);background:var(--panel-2);font-size:14px;font-weight:600;min-width:92px}
+  .v-actions .primary-btn{background:var(--accent);border-color:var(--accent);color:#fff}
+  .v-actions .del{color:#ff9a9a;border-color:#4a2c2f;background:#261b1d}
+  .toast{position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;background:#f1ede6;color:#151517;font-size:13.5px;font-weight:600;padding:10px 15px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.4);max-width:88vw;text-align:center}
+  @media (min-width:600px){
+    .viewer{align-items:center;padding:16px}
+    .viewer-in{border-radius:18px;border-bottom:1px solid var(--line)}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="head-row">
+    <div>
+      <h1>Buffy Clipboard</h1>
+      <p class="sub">Kept on this phone only. Newest first.</p>
+    </div>
+    <button id="installBtn" class="ghost" type="button" hidden>Install</button>
+  </div>
+  <div id="notice" class="notice" role="status" hidden></div>
+  <button id="addBtn" class="primary" type="button">＋ Add screenshot or file</button>
+  <input id="picker" type="file" multiple hidden accept="image/*,text/plain,.txt,.pdf,.zip,.json,.csv">
+</header>
+
+<main>
+  <div id="empty" class="empty" hidden>
+    <div class="empty-icon" aria-hidden="true">▣</div>
+    <h2>Nothing here yet</h2>
+    <p>Open a screenshot, tap <b>Share</b>, then pick <b>Buffy Clipboard</b>. The item lands here.</p>
+    <p>You can also tap <b>Add</b> to pick a photo or file now.</p>
+  </div>
+  <ul id="list" class="list" aria-label="Saved items"></ul>
+</main>
+
+<footer>
+  <p class="notice-line">You are responsible for what you save and share.</p>
+  <p class="fine">Items stay in this browser on this phone. Nothing is uploaded. Clearing browser data removes them.</p>
+</footer>
+
+<div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-labelledby="vTitle" hidden>
+  <div class="viewer-in">
+    <div class="viewer-head">
+      <div>
+        <div id="vTitle" class="v-title">Item</div>
+        <div id="vMeta" class="v-meta"></div>
+      </div>
+      <button id="vClose" class="ghost" type="button" aria-label="Close viewer">Close</button>
+    </div>
+    <div id="vBody" class="v-body"></div>
+    <div id="vActions" class="v-actions"></div>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(function () {
+  'use strict';
+  var DB_NAME = 'buffy-clipboard';
+  var STORE = 'items';
+  var listEl = document.getElementById('list');
+  var emptyEl = document.getElementById('empty');
+  var noticeEl = document.getElementById('notice');
+  var toastEl = document.getElementById('toast');
+  var addBtn = document.getElementById('addBtn');
+  var picker = document.getElementById('picker');
+  var installBtn = document.getElementById('installBtn');
+  var viewer = document.getElementById('viewer');
+  var vTitle = document.getElementById('vTitle');
+  var vMeta = document.getElementById('vMeta');
+  var vBody = document.getElementById('vBody');
+  var vActions = document.getElementById('vActions');
+  var vClose = document.getElementById('vClose');
+
+  var items = [];
+  var urls = new Map();
+  var viewing = null;
+  var toastTimer = 0;
+  var deferredPrompt = null;
+
+  function $(fn) { return document.createElement(fn); }
+
+  function openDB() {
+    return new Promise(function (resolve, reject) {
+      var r = indexedDB.open(DB_NAME, 1);
+      r.onupgradeneeded = function () {
+        var db = r.result;
+        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
+      };
+      r.onsuccess = function () { resolve(r.result); };
+      r.onerror = function () { reject(r.error || new Error('Cannot open storage')); };
+    });
+  }
+  function getAll() {
+    return openDB().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(STORE, 'readonly');
+        var req = tx.objectStore(STORE).getAll();
+        req.onsuccess = function () { db.close(); resolve(req.result || []); };
+        req.onerror = function () { db.close(); reject(req.error); };
+      });
+    });
+  }
+  function putItem(item) {
+    return openDB().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).put(item);
+        tx.oncomplete = function () { db.close(); resolve(); };
+        tx.onerror = function () { db.close(); reject(tx.error); };
+        tx.onabort = function () { db.close(); reject(tx.error); };
+      });
+    });
+  }
+  function delItem(id) {
+    return openDB().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).delete(id);
+        tx.oncomplete = function () { db.close(); resolve(); };
+        tx.onerror = function () { db.close(); reject(tx.error); };
+        tx.onabort = function () { db.close(); reject(tx.error); };
+      });
+    });
+  }
+
+  function uid() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
+
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.hidden = true; }, 2800);
+  }
+  function notice(msg, good) {
+    noticeEl.textContent = msg;
+    noticeEl.classList.toggle('good', !!good);
+    noticeEl.hidden = false;
+  }
+
+  function fmtSize(n) {
+    if (!n && n !== 0) return '';
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+    return (n / 1048576).toFixed(1) + ' MB';
+  }
+  function fmtTime(ts) {
+    var d = new Date(ts), now = new Date();
+    var sameDay = d.toDateString() === now.toDateString();
+    try {
+      if (sameDay) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch (e) { return d.toLocaleString(); }
+  }
+  function isImageType(type, name) {
+    return (type && type.indexOf('image/') === 0) || /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(name || '');
+  }
+  function isTextFile(it) {
+    return it.kind === 'file' && ((it.type && it.type.indexOf('text/') === 0) || /\.(txt|md|json|csv|log)$/i.test(it.name || ''));
+  }
+  function kindLabel(it) {
+    if (it.kind === 'text') return 'Text';
+    if (it.kind === 'image') return 'Image';
+    return it.type || 'File';
+  }
+  function extLabel(it) {
+    var m = /\.([a-z0-9]{1,4})$/i.exec(it.name || '');
+    if (m) return m[1].toUpperCase();
+    return 'FILE';
+  }
+
+  function revokeUrls() {
+    urls.forEach(function (u) { URL.revokeObjectURL(u); });
+    urls.clear();
+  }
+
+  function render() {
+    revokeUrls();
+    listEl.innerHTML = '';
+    emptyEl.hidden = items.length > 0;
+    items.forEach(function (it) {
+      var li = $('li');
+      li.className = 'card';
+      li.tabIndex = 0;
+      li.setAttribute('role', 'button');
+      var label = it.kind === 'text' ? 'text item' : (it.name || (it.kind === 'image' ? 'screenshot' : 'file'));
+      li.setAttribute('aria-label', 'View ' + label);
+
+      var thumb = $('div');
+      thumb.className = 'thumb';
+      if (it.kind === 'image') {
+        var url = URL.createObjectURL(it.blob);
+        urls.set(it.id, url);
+        var img = $('img');
+        img.src = url;
+        img.alt = '';
+        img.loading = 'lazy';
+        thumb.appendChild(img);
+      } else if (it.kind === 'text') {
+        thumb.classList.add('txt');
+        thumb.textContent = 'Aa';
+      } else {
+        thumb.classList.add('file');
+        thumb.textContent = extLabel(it);
+      }
+
+      var info = $('div');
+      info.className = 'info';
+      var title = $('div');
+      title.className = 'title';
+      if (it.kind === 'text') title.textContent = it.text;
+      else if (it.kind === 'image') title.textContent = it.text || it.name || 'Screenshot';
+      else title.textContent = it.name || 'File';
+      var meta = $('div');
+      meta.className = 'meta';
+      meta.textContent = [kindLabel(it), fmtTime(it.created), it.size ? fmtSize(it.size) : ''].filter(Boolean).join(' · ');
+      info.appendChild(title);
+      info.appendChild(meta);
+
+      var acts = $('div');
+      acts.className = 'acts';
+      var canCopy = it.kind === 'image' || it.kind === 'text' || isTextFile(it);
+      if (canCopy) {
+        var copyBtn = $('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'copy';
+        copyBtn.textContent = 'Copy';
+        copyBtn.setAttribute('aria-label', 'Copy ' + label);
+        copyBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          copyItem(it);
+        });
+        acts.appendChild(copyBtn);
+      }
+      var delBtn = $('button');
+      delBtn.type = 'button';
+      delBtn.className = 'del';
+      delBtn.textContent = 'Delete';
+      delBtn.setAttribute('aria-label', 'Delete ' + label);
+      delBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        deleteItem(it);
+      });
+      acts.appendChild(delBtn);
+
+      li.appendChild(thumb);
+      li.appendChild(info);
+      li.appendChild(acts);
+      li.addEventListener('click', function () { openViewer(it); });
+      li.addEventListener('keydown', function (e) {
+        if (e.target !== li) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openViewer(it);
+        }
+      });
+      listEl.appendChild(li);
+    });
+  }
+
+  function load() {
+    return getAll().then(function (rows) {
+      items = rows.sort(function (a, b) { return (b.created || 0) - (a.created || 0); });
+      render();
+    }).catch(function (err) {
+      notice('Cannot open storage on this browser. ' + (err && err.message ? err.message : ''));
+    });
+  }
+
+  function addFiles(fileList) {
+    var files = Array.prototype.slice.call(fileList || []);
+    if (!files.length) return Promise.resolve();
+    var base = Date.now();
+    var chain = Promise.resolve();
+    files.forEach(function (f, i) {
+      chain = chain.then(function () {
+        var type = f.type || '';
+        var name = f.name || 'File';
+        var kind = isImageType(type, name) ? 'image' : 'file';
+        return putItem({
+          id: uid(),
+          kind: kind,
+          name: name,
+          type: type || (kind === 'image' ? 'image/*' : ''),
+          size: f.size,
+          blob: f,
+          text: '',
+          created: base - i
+        });
+      });
+    });
+    return chain.then(function () {
+      noticeEl.hidden = true;
+      return load();
+    }).then(function () {
+      toast(files.length === 1 ? 'Saved to your clipboard' : 'Saved ' + files.length + ' items');
+    }).catch(function (err) {
+      toast('Could not save: ' + (err && err.message ? err.message : 'storage error'));
+    });
+  }
+
+  async function toPngBlob(blob) {
+    if (blob.type === 'image/png') return blob;
+    var bmp = await createImageBitmap(blob);
+    var c = document.createElement('canvas');
+    c.width = bmp.width;
+    c.height = bmp.height;
+    c.getContext('2d').drawImage(bmp, 0, 0);
+    if (bmp.close) bmp.close();
+    return await new Promise(function (resolve, reject) {
+      c.toBlob(function (b) { b ? resolve(b) : reject(new Error('Could not convert image')); }, 'image/png');
+    });
+  }
+
+  async function copyItem(it) {
+    try {
+      if (it.kind === 'text') {
+        if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('Clipboard is not available');
+        await navigator.clipboard.writeText(it.text);
+        toast('Text copied');
+        return;
+      }
+      if (it.kind === 'image') {
+        if (!navigator.clipboard || !navigator.clipboard.write || !window.ClipboardItem) {
+          throw new Error('Image copy is not available');
+        }
+        var png = await toPngBlob(it.blob);
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+        toast('Image copied. Paste it in any app.');
+        return;
+      }
+      if (isTextFile(it)) {
+        if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('Clipboard is not available');
+        var t = await it.blob.text();
+        await navigator.clipboard.writeText(t);
+        toast('Text copied');
+        return;
+      }
+      toast('This file type cannot be copied. Use Save.');
+    } catch (err) {
+      toast('Could not copy. Long-press the image, or use Save.');
+    }
+  }
+
+  function saveItem(it) {
+    var blob, name;
+    if (it.kind === 'text') {
+      blob = new Blob([it.text], { type: 'text/plain' });
+      name = 'clipboard-text.txt';
+    } else {
+      blob = it.blob;
+      name = it.name || (it.kind === 'image' ? 'image.png' : 'file');
+    }
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 15000);
+    toast('Download started');
+  }
+
+  async function deleteItem(it) {
+    try {
+      await delItem(it.id);
+      items = items.filter(function (x) { return x.id !== it.id; });
+      if (viewing && viewing.id === it.id) closeViewer();
+      render();
+      toast('Deleted');
+    } catch (err) {
+      toast('Could not delete: ' + (err && err.message ? err.message : 'storage error'));
+    }
+  }
+
+  function openViewer(it) {
+    viewing = it;
+    vTitle.textContent = it.kind === 'text' ? 'Shared text' : (it.name || (it.kind === 'image' ? 'Screenshot' : 'File'));
+    vMeta.textContent = [kindLabel(it), fmtTime(it.created), it.size ? fmtSize(it.size) : ''].filter(Boolean).join(' · ');
+    vBody.innerHTML = '';
+    if (it.kind === 'image') {
+      var img = $('img');
+      img.src = urls.get(it.id) || URL.createObjectURL(it.blob);
+      img.alt = 'Shared image';
+      vBody.appendChild(img);
+      if (it.text) {
+        var cap = $('div');
+        cap.className = 'v-caption';
+        cap.textContent = it.text;
+        vBody.appendChild(cap);
+      }
+    } else if (it.kind === 'text') {
+      var pre = $('pre');
+      pre.textContent = it.text;
+      vBody.appendChild(pre);
+    } else {
+      var note = $('div');
+      note.className = 'filenote';
+      note.textContent = (it.type || 'File') + ' — cannot show this file here. Tap Save to keep a copy.';
+      vBody.appendChild(note);
+    }
+    vActions.innerHTML = '';
+    var canCopy = it.kind === 'text' || it.kind === 'image' || isTextFile(it);
+    if (canCopy) {
+      var copyBtn = $('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'primary-btn';
+      copyBtn.textContent = 'Copy';
+      copyBtn.addEventListener('click', function () { copyItem(it); });
+      vActions.appendChild(copyBtn);
+    }
+    var saveBtn = $('button');
+    saveBtn.type = 'button';
+    saveBtn.textContent = 'Save';
+    saveBtn.addEventListener('click', function () { saveItem(it); });
+    vActions.appendChild(saveBtn);
+    var delBtn = $('button');
+    delBtn.type = 'button';
+    delBtn.className = 'del';
+    delBtn.textContent = 'Delete';
+    delBtn.addEventListener('click', function () { deleteItem(it); });
+    vActions.appendChild(delBtn);
+
+    viewer.hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+  function closeViewer() {
+    viewer.hidden = true;
+    viewing = null;
+    document.body.style.overflow = '';
+  }
+
+  addBtn.addEventListener('click', function () { picker.click(); });
+  picker.addEventListener('change', function () {
+    addFiles(picker.files);
+    picker.value = '';
+  });
+  vClose.addEventListener('click', closeViewer);
+  viewer.addEventListener('click', function (e) { if (e.target === viewer) closeViewer(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !viewer.hidden) closeViewer();
+  });
+
+  var standalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+  if (!standalone) installBtn.hidden = false;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferredPrompt = e;
+    installBtn.hidden = false;
+  });
+  installBtn.addEventListener('click', async function () {
+    if (!deferredPrompt) {
+      notice('Open the Chrome menu (three dots) and tap Add to Home screen, then Install. The installed app appears in the Share menu.');
+      return;
+    }
+    deferredPrompt.prompt();
+    try { await deferredPrompt.userChoice; } catch (e) {}
+    deferredPrompt = null;
+    installBtn.hidden = true;
+  });
+  window.addEventListener('appinstalled', function () {
+    installBtn.hidden = true;
+    toast('Installed. Buffy Clipboard is now in the Share menu.');
+  });
+
+  var q = new URLSearchParams(location.search);
+  var shared = q.get('shared');
+  if (shared === 'ok') {
+    toast('Saved to your clipboard');
+    history.replaceState(null, '', location.pathname);
+  } else if (shared === 'empty') {
+    notice('The share arrived with no image or text. If you shared a screenshot, update Chrome and reinstall this app, then try again. Or tap Add to pick the screenshot now.');
+    history.replaceState(null, '', location.pathname);
+  } else if (shared === 'error') {
+    notice('The share could not be read. Try again, or tap Add to pick the screenshot now.');
+    history.replaceState(null, '', location.pathname);
+  }
+
+  if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persist().catch(function () {});
+  }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').then(function (reg) {
+      if (reg.update) reg.update().catch(function () {});
+    }).catch(function () {});
+  }
+
+  load();
+})();
+</script>
+</body>
+</html>
