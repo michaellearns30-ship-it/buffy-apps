@@ -6,14 +6,17 @@ Small phone HTML apps to open and preview in the Spck editor on the phone. No li
 `studio/` holds Glade Studio. To open it, open `studio/index.html` and press Play.
 ## Buffy Clipboard
 
-### Android app (APK) - version 1.1.0
+### Android app (APK) - version 1.1.1
 
 Folder: `android/`. A real signed Android app. It installs like a normal app and shows in the Android Share menu for images, text and files (single or multiple).
 
-- Download: https://github.com/michaellearns30-ship-it/buffy-apps/releases/download/v2/buffy-clipboard-v1.1.0.apk
-- Install: open the link on the phone, allow "install unknown apps" for Chrome or Files if asked, tap Install. It installs over 1.0.0 and keeps the saved items.
+- Download: https://github.com/michaellearns30-ship-it/buffy-apps/releases/download/v3/buffy-clipboard-v1.1.1.apk
+- Install: open the link on the phone, allow "install unknown apps" for Chrome or Files if asked, tap Install. It installs over 1.1.0 and keeps the saved items.
 - After you share a screenshot to it, the app offers to delete the original from Gallery. It asks you first, then Android shows its own confirm box (Android 11 and newer). It never deletes without your yes.
-- New in 1.1.0: if the share source is not a standard Gallery link (as on OnePlus / OxygenOS), the app finds the original by file name and size, checks it is the same file, and shows the same delete offer. Android may ask once to let Buffy Clipboard read photos for this. If no single clear match is found, it keeps the copy and shows the old notice. Long-press the version number to see or copy the share source log.
+- New in 1.1.1: the app now writes a log line the moment a share reaches it, before any matching. It records the raw share link (app, path, doc id, name) or says no share came in. Long-press the version number to see or copy it.
+- Delete match: if the share is not a standard Gallery link (as on OnePlus / OxygenOS), the app tries the link's numeric id or file path, then Gallery files with the same name or the exact same size, and checks the picture bytes are identical before it offers to delete. Only one clear match is offered. Otherwise it keeps the copy and shows the old notice.
+- If Android asks to let Buffy Clipboard read photos, tap **ALLOW ALL**, not limited access. Limited access cannot see the whole Gallery, so the app cannot find the original screenshot.
+- Sharing the screenshot from the Gallery app works. If the OnePlus screenshot preview toolbar share passes no link the app can match, the log will show it; use Gallery share or **Add screenshot or file** inside the app instead.
 - Same list as the web version: newest first, tap to view, Copy, Save, Delete, and **Add screenshot or file** as a fallback. Items stay on the phone only. Free, no account.
 - Build notes, keystore and signing details: `android/BUILD.md`. A keystore backup is also in Google Drive folder **Apps and code**.
 - You are responsible for what you save and share.
