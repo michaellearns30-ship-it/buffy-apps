@@ -4,8 +4,20 @@ Pocket Editor is a phone code editor for this repo. Open `phone-editor.html` in 
 Small phone HTML apps to open and preview in the Spck editor on the phone. No live links needed.
 
 `studio/` holds Glade Studio. To open it, open `studio/index.html` and press Play.
-
 ## Buffy Clipboard
+
+### Android app (APK) - version 1.0.0
+
+Folder: `android/`. A real signed Android app. It installs like a normal app and shows in the Android Share menu for images, text and files (single or multiple).
+
+- Download: https://github.com/michaellearns30-ship-it/buffy-apps/releases/download/v1/buffy-clipboard-v1.0.0.apk
+- Install: open the link on the phone, allow "install unknown apps" for Chrome or Files if asked, tap Install.
+- After you share a screenshot to it, the app offers to delete the original from Gallery. It asks you first, then Android shows its own confirm box (Android 11 and newer). It never deletes without your yes.
+- Same list as the web version: newest first, tap to view, Copy, Save, Delete, and **Add screenshot or file** as a fallback. Items stay on the phone only. Free, no account.
+- Build notes, keystore and signing details: `android/BUILD.md`. A keystore backup is also in Google Drive folder **Apps and code**.
+- You are responsible for what you save and share.
+
+### Web version (still works)
 
 Folder: `clipboard/`. It is a small web app you install on the phone so it appears in the Android Share menu.
 
