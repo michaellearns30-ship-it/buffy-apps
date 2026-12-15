@@ -1,0 +1,33 @@
+name: copy fence fix
+on:
+  push:
+    paths:
+      - '.github/workflows/copy-fence.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch live studio files
+        run: |
+          curl -fsS "https://ember-3d-dnb0ac.freebuff.site/studio/shapes.js" -o studio/shapes.js
+          curl -fsS "https://ember-3d-dnb0ac.freebuff.site/studio/view.js" -o studio/view.js
+      - name: Verify hashes
+        run: |
+          cat > /tmp/expected.sha256 <<'EOF'
+dcb912bc80bf31f3a7e77bf05529e8d38d15dcc00b3da363d7e6612cff0d64fd  studio/shapes.js
+e104c813b862c99c63a43c4ff4c81defa030797fe80c6ce3aed975418171b07c  studio/view.js
+EOF
+          sha256sum -c /tmp/expected.sha256
+      - name: Commit studio/shapes.js and studio/view.js
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add studio/shapes.js studio/view.js
+          git diff --cached --quiet || git commit -m "Fix fence: join panels end to end and close corners"
+          git push origin HEAD:main
