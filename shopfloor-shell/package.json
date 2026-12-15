@@ -1,0 +1,15 @@
+{
+  "name": "shopfloor-shell",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Dark, phone-first shortcut pad and SRT timer for Mike's JB Hunt ShopFloor links.",
+  "scripts": {
+    "serve": "node tests/serve.mjs",
+    "test": "node --test tests/core.test.mjs",
+    "test:browser": "node --test tests/browser.test.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="A dark shortcut pad and SRT timer for JB Hunt ShopFloor. No account, no login, no cost.">
+  <title>ShopFloor Shell</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="alert-banner" id="alertBanner" data-alert="warning" role="alert" aria-live="assertive" aria-atomic="true" hidden>
+    <div class="alert-inner">
+      <div class="alert-copy">
+        <p class="alert-kicker" id="alertKicker">SRT WARNING</p>
+        <p class="alert-title" id="alertTitle">5:00 left</p>
+      </div>
+      <button type="button" class="alert-btn" id="alertBtn">OK</button>
+    </div>
+  </div>
+
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <p class="eyebrow">JB HUNT · SHOPFLOOR</p>
+        <h1>ShopFloor Shell</h1>
+      </div>
+      <div class="clock-chip" aria-label="Tablet clock in Central time">
+        <span class="clock-dot" aria-hidden="true"></span>
+        <span class="clock-copy">
+          <span class="clock-label">CENTRAL TIME</span>
+          <strong id="centralClock">--:--:--</strong>
+        </span>
+      </div>
+    </header>
+
+    <main class="shell-grid">
+      <section class="card timer-card" aria-labelledby="timerTitle">
+        <div class="card-head">
+          <h2 id="timerTitle">SRT Timer</h2>
+          <span class="tag">OUR TIMER · NOT SHOPFLOOR'S</span>
+        </div>
+
+        <div class="timer-face" id="timerFace" data-phase="idle">
+          <div class="timer-readout" id="timerReadout" role="timer">50:00</div>
+          <div class="timer-meta">
+            <span id="timerCaption">50 min SRT · counts down · warn at 5 min left</span>
+            <span class="timer-state" id="timerState">READY</span>
+          </div>
+          <progress class="progress" id="progressBar" max="100" value="0" aria-hidden="true"></progress>
+        </div>
+
+        <div class="timer-buttons" role="group" aria-label="Timer controls">
+          <button type="button" class="btn btn-primary" id="startBtn">Start</button>
+          <button type="button" class="btn" id="pauseBtn" disabled>Pause</button>
+          <button type="button" class="btn btn-stop" id="stopBtn" disabled>Stop</button>
+        </div>
+
+        <div class="settings" role="group" aria-label="Timer settings">
+          <label class="field field-mini">
+            <span>SRT minutes</span>
+            <input id="srtMinutes" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="3" value="50" aria-describedby="settingsHint">
+          </label>
+          <label class="field field-mini">
+            <span>Warn at (min left)</span>
+            <input id="warningMinutes" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="3" value="5" aria-describedby="settingsHint">
+          </label>
+          <label class="field field-mini">
+            <span>Counts</span>
+            <select id="timerMode" aria-describedby="settingsHint">
+              <option value="down">Down</option>
+              <option value="up">Up</option>
+            </select>
+          </label>
+        </div>
+
+        <p class="fine" id="settingsHint">This is our own timer, not ShopFloor's timer. It runs from this tablet's clock, including while you are on other tabs. The warning beeps once; the time-up alarm keeps sounding and vibrating until you stop it. After a reload, tap the page once if Chrome blocks the sound. Stop the timer to change its settings. Keep this tab open.</p>
+      </section>
+
+      <section class="card work-card" aria-labelledby="workTitle">
+        <div class="card-head">
+          <h2 id="workTitle">Job Actions</h2>
+          <span class="tag tag-live">OPENS NEW TAB</span>
+        </div>
+
+        <div class="fields">
+          <label class="field field-wo">
+            <span>Work order number</span>
+            <input id="workOrder" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20" placeholder="e.g. 87837482" aria-describedby="formMessage">
+          </label>
+          <label class="field field-wo">
+            <span>Parent WO <em>for Add Part</em></span>
+            <input id="parentWorkOrder" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20" placeholder="e.g. 88013290" aria-describedby="formMessage">
+          </label>
+          <label class="field field-comment">
+            <span>Complete comment <em>optional</em></span>
+            <input id="completeComments" type="text" autocomplete="off" maxlength="200" placeholder="Comment for Complete Job">
+          </label>
+        </div>
+
+        <p class="form-msg" id="formMessage" role="status" aria-live="polite"></p>
+
+        <div class="action-grid" role="group" aria-label="ShopFloor actions">
+          <a class="action action-primary" data-action="start" href="https://shopfloor.jbhunt.com/shopfloor/workorder.do" target="_blank" rel="noopener noreferrer" title="Opens in a new tab">
+            <span>Start Job</span><span class="arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="action" data-action="pause" href="https://shopfloor.jbhunt.com/shopfloor/" target="_blank" rel="noopener noreferrer" title="Opens in a new tab">
+            <span>Pause Job</span><span class="arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="action action-strong" data-action="complete" href="https://shopfloor.jbhunt.com/shopfloor/" target="_blank" rel="noopener noreferrer" title="Opens in a new tab">
+            <span>Complete Job</span><span class="arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="action" data-action="reassign" href="https://shopfloor.jbhunt.com/shopfloor/" target="_blank" rel="noopener noreferrer" title="Opens in a new tab">
+            <span>Reassign Job</span><span class="arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="action" data-action="updateStatus" href="https://shopfloor.jbhunt.com/shopfloor/" target="_blank" rel="noopener noreferrer" title="Opens in a new tab">
+            <span>Update Status</span><span class="arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="action" data-action="addPart" href="https://shopfloor.jbhunt.com/shopfloor/" target="_blank" rel="noopener noreferrer" title="Opens in a new tab">
+            <span>Add Part</span><span class="arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="action" data-action="openWorkOrder" href="https://shopfloor.jbhunt.com/shopfloor/" target="_blank" rel="noopener noreferrer" title="Opens in a new tab">
+            <span>Open Work Order</span><span class="arrow" aria-hidden="true">↗</span>
+          </a>
+          <a class="action" data-action="mainPage" href="https://shopfloor.jbhunt.com/shopfloor/mainpage.do?action=login" target="_blank" rel="noopener noreferrer" title="Opens in a new tab">
+            <span>Main Page</span><span class="arrow" aria-hidden="true">↗</span>
+          </a>
+        </div>
+
+        <p class="fine">Each button builds its ShopFloor link at the moment you tap it, with this tablet's clock in Central time. Work order numbers, the comment, and timer settings stay on this tablet only.</p>
+      </section>
+    </main>
+
+    <section class="facts" aria-labelledby="factsTitle">
+      <h2 id="factsTitle">Plain facts</h2>
+      <ul>
+        <li><strong>This page cannot press buttons inside ShopFloor.</strong> It only opens their links in a new tab.</li>
+        <li><strong>No work login or password.</strong> This page never asks for, collects, or stores either one.</li>
+        <li><strong>Free, no account, no secret keys.</strong> ShopFloor still loads only for you, on your tablet and login.</li>
+        <li><strong>Offline, the timer still runs.</strong> After the first load, the page opens without network for the timer. The ShopFloor buttons still need network and your login.</li>
+      </ul>
+    </section>
+
+    <footer class="foot">
+      <span>For Mike's own work use.</span>
+      <span id="offlineStatus">Offline timer: checking…</span>
+      <span id="storageNote" hidden>Local saving is blocked here. Work order numbers and the running timer will not be remembered after a reload.</span>
+    </footer>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
