@@ -9,6 +9,7 @@
 // the car / platform / track prop kinds.
 
 import { shade } from './art.js';
+import { drawEditedWindows } from './windows.js';
 
 const LIT = ['#ffe6b0', '#cfe8ff', '#ffd08a'];
 const CAR_COLORS = {
@@ -16,7 +17,8 @@ const CAR_COLORS = {
   white: '#d8d5cc', black: '#2c2f31', tan: '#a48c6c',
 };
 
-export function addChicagoHouse(m, item, era, style, w, d, fh, H, r, seed) {
+function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
+  const edited = Array.isArray(item.win);
   const clay = !!style.clay;
   const lite = !!style.lowpoly;
   const neon = !!style.neon;
@@ -43,6 +45,7 @@ export function addChicagoHouse(m, item, era, style, w, d, fh, H, r, seed) {
 
   // A window on a wall that faces +z (front) at local z = zf.
   const fWin = (x, y, zf, ww, wh, hex) => {
+    if (edited) return;
     if (clay) {
       m.cpanel(x, y, zf, ww, wh, hex, 1, shade(wall, -0.35));
       B(x, y - wh / 2 - 0.045, zf + 0.05, ww + 0.14, 0.06, 0.12, trim);
@@ -61,6 +64,7 @@ export function addChicagoHouse(m, item, era, style, w, d, fh, H, r, seed) {
 
   // A window on a side wall at local x = ±w/2, facing out along sx (±1).
   const sWin = (sx, xw, y, z, ww, wh, hex) => {
+    if (edited) return;
     if (clay) {
       B(xw + sx * 0.035, y, z, 0.12, wh + 0.12, ww + 0.12, trim);
       B(xw + sx * 0.075, y, z, 0.12, wh, ww, hex);
@@ -627,6 +631,11 @@ export function addChicagoHouse(m, item, era, style, w, d, fh, H, r, seed) {
   // Fallback: a plain brick box, so an unknown Chicago era still draws.
   B(0, H / 2, 0, w, H, d, wall);
   hipRoof(0, 0, w, d, H, 0.8, 0.36, roofA, roofB, 0.3);
+}
+
+export function addChicagoHouse(m, item, era, style, w, d, fh, H, r, seed) {
+  addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed);
+  if (Array.isArray(item.win)) drawEditedWindows(m, item, era, style, w, d, fh, H);
 }
 
 // ---- street props ---------------------------------------------------------
