@@ -107,6 +107,53 @@
   <div id="camStick" aria-label="Camera: push left/right to turn, up/down to look"><i id="camKnob"></i></div>
 </div>
 
+<div id="winPanel" hidden aria-label="Window editor">
+  <div class="win-top">
+    <div><b>Windows</b><span class="win-pick" id="winPick">All front wall windows</span></div>
+    <button class="win-done" id="winDone" data-win="done">Done</button>
+  </div>
+  <div class="win-shapes" role="group" aria-label="Window shape">
+    <span class="win-lbl">Shape</span>
+    <button data-win="shape" data-val="square">Square</button>
+    <button data-win="shape" data-val="tall">Tall</button>
+    <button data-win="shape" data-val="wide">Wide</button>
+    <button data-win="shape" data-val="arch">Arch</button>
+  </div>
+  <div class="win-row">
+    <div class="win-group">
+      <span class="win-lbl">Count</span>
+      <div class="win-btns">
+        <button data-win="count" data-val="-1">Fewer</button>
+        <button data-win="count" data-val="1">More</button>
+      </div>
+    </div>
+    <div class="win-group">
+      <span class="win-lbl">Size</span>
+      <div class="win-btns">
+        <button data-win="size" data-val="-1">Smaller</button>
+        <button data-win="size" data-val="1">Bigger</button>
+      </div>
+    </div>
+  </div>
+  <div class="win-row">
+    <div class="win-group">
+      <span class="win-lbl">Push</span>
+      <div class="win-btns">
+        <button data-win="push" data-val="-1">In</button>
+        <button data-win="push" data-val="1">Out</button>
+      </div>
+    </div>
+    <div class="win-group">
+      <span class="win-lbl">Windows</span>
+      <div class="win-btns">
+        <button id="winErase" data-win="erase">Erase</button>
+        <button id="winAdd" data-win="add">Add</button>
+      </div>
+    </div>
+  </div>
+  <div class="win-msg" id="winMsg" role="status" aria-live="polite">Tap a window to pick it, or use Add.</div>
+</div>
+
 <div class="sheet" id="sheet" hidden>
   <div class="sheet-in">
     <h2>World</h2>
