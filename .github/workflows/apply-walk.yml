@@ -14,7 +14,7 @@ jobs:
       - run: |
           git config user.name "walk-bot"
           git config user.email "walk-bot@users.noreply.github.com"
-          sed -i 's/^+}$/ }/' walk.patch
+          sed -i '177s/^+}$/ }/' walk.patch
           git apply walk.patch
           git add studio/app.js studio/bridge.js studio/player.js studio/view.js studio/world.js
           git rm walk.patch .github/workflows/apply-walk.yml
