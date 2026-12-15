@@ -1225,3 +1225,114 @@ export function addWallSegment(m, x, z, axis, kind, style, widthCells, bridge, p
   }
   m.origin(0, 0, 0, 0);
 }
+
+// ---- fences ---------------------------------------------------------------
+// Fence cells are squares on the ground, each with a global grid id (gx, gz)
+// and the axis the run was drawn along (0 runs along X, 1 runs along Z).
+// fenceLayout turns a set of fence cells into posts (one at every cell) and
+// panels between the cells of one run. A panel joins one cell of the run to
+// the next, so it faces along the drawn line, and each panel ends on the post
+// of the cell before and after it. Cells of the other axis that touch the end
+// of a run (a corner or a T join) are joined too, so corners close up.
+// Returns { posts: [{gx, gz}], panels: [[a, b]] } with a lower than b.
+export function fenceLayout(cells) {
+  const at = new Map();
+  const k = (gx, gz) => gx + ',' + gz;
+  for (const c of cells) at.set(k(c.gx, c.gz), c);
+  const get = (gx, gz) => at.get(k(gx, gz));
+  // True when no fence cell sits between two cells on the line from centre to
+  // centre. A run drawn in steps of up to 0.35 units can skip one cell.
+  const clear = (p, q) => {
+    const sx = q.gx - p.gx, sz = q.gz - p.gz;
+    if (Math.abs(sx) <= 1 && Math.abs(sz) <= 1) return true;
+    for (const t of [0.25, 0.5, 0.75]) {
+      const gx = Math.floor(p.gx + 0.5 + sx * t), gz = Math.floor(p.gz + 0.5 + sz * t);
+      if ((gx === p.gx && gz === p.gz) || (gx === q.gx && gz === q.gz)) continue;
+      if (at.has(k(gx, gz))) return false;
+    }
+    return true;
+  };
+  const panels = new Map();
+  const link = (p, q) => {
+    const a = (p.gx < q.gx || (p.gx === q.gx && p.gz < q.gz)) ? p : q;
+    const b = a === p ? q : p;
+    panels.set(k(a.gx, a.gz) + '|' + k(b.gx, b.gz), [a, b]);
+  };
+  // nearest cell of the same run on one side of p: a step of one or two cells
+  // along the run, drifting at most as far across as it steps along
+  const along = (p, side) => {
+    let best = null, score = 1e9;
+    for (const d of [1, 2]) {
+      for (let e = -d; e <= d; e++) {
+        const q = p.axis === 0 ? get(p.gx + side * d, p.gz + e) : get(p.gx + e, p.gz + side * d);
+        if (!q || q.axis !== p.axis || !clear(p, q)) continue;
+        const sc = d * 10 + Math.abs(e);
+        if (sc < score) { best = q; score = sc; }
+      }
+    }
+    return best;
+  };
+  // nearest cell of the other axis, for a corner set on the diagonal
+  const perpCache = new Map();
+  const perp = (p) => {
+    if (perpCache.has(p)) return perpCache.get(p);
+    let best = null, score = 1e9;
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+      if (!dx && !dz) continue;
+      const q = get(p.gx + dx, p.gz + dz);
+      if (!q || q.axis === p.axis) continue;
+      const sc = dx * dx + dz * dz;
+      if (sc < score) { best = q; score = sc; }
+    }
+    perpCache.set(p, best);
+    return best;
+  };
+  const ACROSS = [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]];
+  for (const p of cells) {
+    const l = along(p, -1), r = along(p, 1);
+    if (l) link(p, l);
+    if (r) link(p, r);
+    // corner: a cell of the other axis straight ahead, one or two cells off
+    for (const [dx, dz] of ACROSS) {
+      const q = get(p.gx + dx, p.gz + dz);
+      if (!q || q.axis === p.axis || !clear(p, q)) continue;
+      link(p, q);
+    }
+    // corner set on the diagonal: join when both pick each other
+    const q = perp(p);
+    if (q && perp(q) === p) link(p, q);
+  }
+  const posts = cells.map((c) => ({ gx: c.gx, gz: c.gz }));
+  posts.sort((a, b) => a.gx - b.gx || a.gz - b.gz);
+  const panelList = Array.from(panels.values());
+  panelList.sort((A, B) => A[0].gx - B[0].gx || A[0].gz - B[0].gz || A[1].gx - B[1].gx || A[1].gz - B[1].gz);
+  return { posts, panels: panelList };
+}
+
+// One fence post, standing on the ground at (x, z).
+export function addFencePost(m, x, z, style) {
+  const wood = style.wood;
+  m.origin(x, 0, z, 0);
+  if (style.clay) m.rbox(0, 0.31, 0, 0.09, 0.62, 0.09, wood, 0.03);
+  else m.box(0, 0.31, 0, 0.06, 0.62, 0.06, wood);
+  m.origin(0, 0, 0, 0);
+}
+
+// One fence panel: two rails from post to post, facing along the line from
+// (x1, z1) to (x2, z2). Its ends land on the centres of the two posts, so
+// panels meet end to end and do not pass each other.
+export function addFencePanel(m, x1, z1, x2, z2, style) {
+  const dx = x2 - x1, dz = z2 - z1;
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-4) return;
+  const wood = style.wood;
+  m.origin((x1 + x2) / 2, 0, (z1 + z2) / 2, Math.atan2(dz, dx));
+  if (style.clay) {
+    m.rbox(0, 0.46, 0, len, 0.1, 0.07, wood, 0.03);
+    m.rbox(0, 0.26, 0, len, 0.1, 0.07, wood, 0.03);
+  } else {
+    m.box(0, 0.46, 0, len, 0.05, 0.02, wood);
+    m.box(0, 0.26, 0, len, 0.05, 0.02, wood);
+  }
+  m.origin(0, 0, 0, 0);
+}

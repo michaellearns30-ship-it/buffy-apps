@@ -3,7 +3,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { ART, styleColour, hexToRgb01 } from './art.js';
-import { Mesh, addBuilding, addTree, addBush, addRock, addLamp, addBench, addWallSegment, addSnow, TREE_FORMS, TREE_SIZE } from './shapes.js';
+import { Mesh, addBuilding, addTree, addBush, addRock, addLamp, addBench, addWallSegment, addSnow, fenceLayout, addFencePost, addFencePanel, TREE_FORMS, TREE_SIZE } from './shapes.js';
 import { N, WORLD, CELL, HALF, SURF, eraOf } from './world.js';
 
 // Plain display colours everywhere: no linear conversion, so the palette on
@@ -754,6 +754,7 @@ float cNoise(vec2 p) {
       return openGround(o.axis === 0 ? tile.cell(cx, cz + mid) : tile.cell(cx + mid, cz));
     };
     for (const [key, w] of W) {
+      if (w.kind === 'fence') continue; // fences are built below, run by run
       const cx = key % N, cz = Math.floor(key / N);
       const [x, z] = tile.cellCenter(cx, cz);
       const [lo, hi] = runOf(cx, cz, w);
@@ -768,6 +769,36 @@ float cNoise(vec2 p) {
         pier = !pb || !nb || a % 8 === 0;
       }
       addWallSegment(m, x - CELL / 2, z - CELL / 2, w.axis, w.kind, style, wc, bridge, pier);
+    }
+    // Fences: a post at every fence cell and a panel between the cells of
+    // each run, so panels follow the drawn line and meet at each post. The
+    // cells of the eight tiles around this one are read too, so a run that
+    // crosses a tile edge joins up. The tile of the lower cell of a pair owns
+    // the panel, and a cell owns its own post, so each piece is drawn once.
+    const world = tile.world;
+    let fenceCells = null;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const nt = dx || dz ? world.tiles.get((tile.tx + dx) + ',' + (tile.tz + dz)) : tile;
+      if (!nt || !nt.walls.size) continue;
+      for (const [key, w] of nt.walls) {
+        if (w.kind !== 'fence') continue;
+        if (!fenceCells) fenceCells = [];
+        fenceCells.push({ gx: nt.tx * N + (key % N), gz: nt.tz * N + Math.floor(key / N), axis: w.axis });
+      }
+    }
+    if (fenceCells) {
+      const wpos = (g) => (g + 0.5) * CELL - HALF;
+      const { posts, panels } = fenceLayout(fenceCells);
+      for (const p of posts) {
+        if (Math.floor(p.gx / N) === tile.tx && Math.floor(p.gz / N) === tile.tz) {
+          addFencePost(m, wpos(p.gx), wpos(p.gz), style);
+        }
+      }
+      for (const [a, b] of panels) {
+        if (Math.floor(a.gx / N) === tile.tx && Math.floor(a.gz / N) === tile.tz) {
+          addFencePanel(m, wpos(a.gx), wpos(a.gz), wpos(b.gx), wpos(b.gz), style);
+        }
+      }
     }
     tv.meshPos = m.pos;
     tv.meshIdx = m.idx;
@@ -881,10 +912,26 @@ float cNoise(vec2 p) {
   // Load the tiles around the camera and drop the ones that scrolled away. A
   // tile is drawn before the camera can see it: the block is 3 by 3 tiles, and
   // the camera sees about a quarter of one tile.
+  // True when a tile has a fence cell close to the edge that faces (dx, dz).
+  // A fence that crosses a tile edge is drawn by one tile from cells of both,
+  // so those tiles depend on each other.
+  fenceNearEdge(tile, dx, dz) {
+    if (!tile || !tile.walls.size) return false;
+    for (const [key, w] of tile.walls) {
+      if (w.kind !== 'fence') continue;
+      const cx = key % N, cz = Math.floor(key / N);
+      const nearX = dx > 0 ? cx >= N - 2 : dx < 0 ? cx <= 1 : true;
+      const nearZ = dz > 0 ? cz >= N - 2 : dz < 0 ? cz <= 1 : true;
+      if (nearX && nearZ) return true;
+    }
+    return false;
+  }
+
   syncWorld(world) {
     const keep = world.loadedKeys(this.target.x, this.target.z, this.loadRadius);
     const keepSet = new Set(keep);
     let changed = false;
+    const rebuilt = new Set();
     for (const key of keep) {
       const [tx, tz] = key.split(',').map(Number);
       const tile = world.tile(tx, tz);
@@ -894,6 +941,31 @@ float cNoise(vec2 p) {
         if (tile.dirty) this.updateTileTextures(tv, tile);
         this.buildTileSolids(tv, tile);
         tile.dirty = false;
+        changed = true;
+        rebuilt.add(key);
+      }
+    }
+    // A fence that crosses a tile edge reads the cells of the next tile, so
+    // when one tile is rebuilt its neighbour on that edge is rebuilt too.
+    if (!this.dirty && rebuilt.size) {
+      const extra = new Set();
+      for (const key of rebuilt) {
+        const [tx, tz] = key.split(',').map(Number);
+        const tile = world.tiles.get(key);
+        if (!tile) continue;
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dz) continue;
+          const nk = (tx + dx) + ',' + (tz + dz);
+          if (!keepSet.has(nk) || rebuilt.has(nk) || extra.has(nk)) continue;
+          const nt = world.tiles.get(nk);
+          if (!nt) continue;
+          if (this.fenceNearEdge(tile, dx, dz) || this.fenceNearEdge(nt, -dx, -dz)) extra.add(nk);
+        }
+      }
+      for (const nk of extra) {
+        const nt = world.tiles.get(nk), tv = this.tileViews.get(nk);
+        if (!nt || !tv) continue;
+        this.buildTileSolids(tv, nt);
         changed = true;
       }
     }
