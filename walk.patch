@@ -1,0 +1,279 @@
+--- a/studio/app.js
++++ b/studio/app.js
+@@ -6,6 +6,7 @@
+ import { ERAS, STYLES, STYLE_LABEL } from './art.js';
+ import { Player } from './player.js';
+ import { BAKE_SIZE, BAKE_VERSION, bakeSources, bakeTilePixels, encodeBake } from './light.js';
++import { bridgeGround, bridgeBlocked } from './bridge.js';
+ 
+ const $ = (id) => document.getElementById(id);
+ const canvas = $('c');
+@@ -13,6 +14,8 @@
+ const world = new World();
+ world.smallIsland();
+ const player = new Player(view);
++const walkGroundAt = (x, z) => bridgeGround(world, x, z);
++const walkBlocked = (x0, z0, x1, z1) => bridgeBlocked(world, x0, z0, x1, z1);
+ 
+ const state = {
+   style: 'greywater',
+@@ -501,7 +504,7 @@
+     savedCam = { x: view.target.x, z: view.target.z, theta: view.theta, phi: view.phi, dist: view.dist };
+     const px = savedCam.x, pz = savedCam.z;
+     const dir = view.theta + Math.PI; // the way the build camera looks
+-    player.place(px, pz, dir);
++    player.place(px, pz, dir, bridgeGround(world, px, pz));
+     view.walkCam.yaw = dir;
+     view.walkCam.el = 0.26;
+     view.follow = player;
+@@ -1027,8 +1030,10 @@
+     if (keys.has('l')) kx -= 1;
+     if (keys.has('f')) ky += 1;
+     if (keys.has('b')) ky -= 1;
+-    player.update(dt, { stick: stickVec, keys: { x: kx, y: ky } }, view.walkCam.yaw, { runLock: runLocked, keyRun: keys.has('run') });
+-    view.target.set(player.pos.x, 0, player.pos.z);
++    player.update(dt, { stick: stickVec, keys: { x: kx, y: ky } }, view.walkCam.yaw, {
++      runLock: runLocked, keyRun: keys.has('run'), groundAt: walkGroundAt, blocked: walkBlocked,
++    });
++    view.target.set(player.pos.x, player.pos.y, player.pos.z);
+   }
+   view.render(world, dt);
+   state.frameTimes.push(now);
+--- a/studio/bridge.js
++++ b/studio/bridge.js
+@@ -11,6 +11,11 @@
+ const wx = (gx) => (gx + 0.5) * CELL - HALF;
+ const wz = (gz) => (gz + 0.5) * CELL - HALF;
+ 
++// The deck top in shapes.js. Walk mode reads this height from the same cells.
++export const BRIDGE_TOP = 0.46;
++const OVER = 0.125;
++const RAIL_PAD = 0.045;
++
+ function openGround(s) {
+   return s === SURF.WATER || s === SURF.CEMENT || s === SURF.SIDEWALK || s === SURF.DIRT;
+ }
+@@ -49,8 +54,18 @@
+ }
+ 
+ // Work out every bridge in the 3 by 3 tiles around `tile`.
+-// Returns { cells: Set of "gx,gz", bridges: [{ owner, cells }] }.
++// Returns { cells, bridges, landings, rails }. The layout is cached on the
++// tile until a wall edit bumps world.bridgeEpoch, so walk mode pays only for
++// a lookup after the first frame.
+ export function bridgeLayout(world, tile) {
++  const epoch = world.bridgeEpoch || 0;
++  if (tile._bridge && tile._bridge.epoch === epoch) return tile._bridge.layout;
++  const layout = computeBridgeLayout(world, tile);
++  tile._bridge = { epoch, layout };
++  return layout;
++}
++
++function computeBridgeLayout(world, tile) {
+   const all = wallCells(world, tile);
+   const region = new Map();
+   const add = (c) => {
+@@ -63,7 +78,7 @@
+   for (const c of all.values()) {
+     if (c.surf === SURF.WATER || (openGround(c.surf) && crossWidth(all, c) >= 2)) add(c);
+   }
+-  if (!region.size) return { cells: new Set(), bridges: [] };
++  if (!region.size) return { cells: new Set(), bridges: [], decks: [], landings: [], rails: [] };
+ 
+   // Fill one skipped cell between two bridge cells on the same row or column.
+   let changed = true;
+@@ -172,5 +187,91 @@
+     }
+     bridges.push({ owner: owner.tx + ',' + owner.tz, cells });
+   }
+-  return { cells: new Set(region.keys()), bridges };
++
++  // The same edges addBridge draws: open sides are rails, true ends are bank
++  // landings. Walk mode uses these rectangles for height and rail blocking.
++  const decks = [];
++  const landings = [];
++  const rails = [];
++  const has = (gx, gz) => region.has(K(gx, gz));
++  for (const c of region.values()) {
++    const x = wx(c.gx), z = wz(c.gz);
++    const x0 = x - CELL / 2, x1 = x + CELL / 2, z0 = z - CELL / 2, z1 = z + CELL / 2;
++    const left = !has(c.gx - 1, c.gz), right = !has(c.gx + 1, c.gz);
++    const front = !has(c.gx, c.gz - 1), back = !has(c.gx, c.gz + 1);
++    const ex0 = x0 - (left ? OVER : 0), ex1 = x1 + (right ? OVER : 0);
++    const ez0 = z0 - (front ? OVER : 0), ez1 = z1 + (back ? OVER : 0);
++    decks.push({ x0: ex0, x1: ex1, z0: ez0, z1: ez1 });
++    const otherAxis = (dx, dz) => {
++      const q = region.get(K(c.gx + dx, c.gz + dz));
++      return !!q && q.axis !== c.axis;
++    };
++    const bend = otherAxis(1, 0) || otherAxis(-1, 0) || otherAxis(0, 1) || otherAxis(0, -1)
++      || otherAxis(1, 1) || otherAxis(1, -1) || otherAxis(-1, 1) || otherAxis(-1, -1);
++    const side = (edge, alongX, dir) => {
++      const end = alongX ? (c.axis === 0) : (c.axis === 1);
++      if (end && !bend) {
++        // bank landing slab: 0.22 long and 0.35 wide, starting at the deck edge
++        if (alongX) {
++          const ox = edge + dir * 0.22;
++          landings.push({ x0: Math.min(edge, ox), x1: Math.max(edge, ox), z0: z - 0.175, z1: z + 0.175 });
++        } else {
++          const oz = edge + dir * 0.22;
++          landings.push({ x0: x - 0.175, x1: x + 0.175, z0: Math.min(edge, oz), z1: Math.max(edge, oz) });
++        }
++        return;
++      }
++      if (alongX) {
++        rails.push({ x0: edge - RAIL_PAD, x1: edge + RAIL_PAD, z0: ez0, z1: ez1 });
++      } else {
++        rails.push({ x0: ex0, x1: ex1, z0: edge - RAIL_PAD, z1: edge + RAIL_PAD });
++      }
++    };
++    if (left) side(ex0, true, -1);
++    if (right) side(ex1, true, 1);
++    if (front) side(ez0, false, -1);
++    if (back) side(ez1, false, 1);
++  }
++  return { cells: new Set(region.keys()), bridges, decks, landings, rails };
++}
++
++// Height of the walkable surface at a point: the deck or a bank landing.
++// Everywhere else is the flat ground at 0. Cheap: one cell test and a few
++// cached rectangles.
++export function bridgeGround(world, x, z) {
++  const tile = world.tileAt(x, z);
++  const layout = bridgeLayout(world, tile);
++  const inside = (r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
++  for (const r of layout.decks) if (inside(r)) return BRIDGE_TOP;
++  for (const r of layout.landings) if (inside(r)) return BRIDGE_TOP;
++  return 0;
++}
++
++function segRect(x0, z0, x1, z1, rx0, rz0, rx1, rz1) {
++  const dx = x1 - x0, dz = z1 - z0;
++  let tmin = 0, tmax = 1;
++  const slab = (p, d, min, max) => {
++    if (Math.abs(d) < 1e-9) return p >= min && p <= max;
++    let a = (min - p) / d, b = (max - p) / d;
++    if (a > b) { const t = a; a = b; b = t; }
++    tmin = Math.max(tmin, a);
++    tmax = Math.min(tmax, b);
++    return tmin <= tmax;
++  };
++  return slab(x0, dx, rx0, rx1) && slab(z0, dz, rz0, rz1);
++}
++
++// True when a step would cross a bridge rail. Rails are short cached
++// rectangles, so this stays cheap and never needs a physics pass.
++export function bridgeBlocked(world, x0, z0, x1, z1) {
++  if (x0 === x1 && z0 === z1) return false;
++  const a = bridgeLayout(world, world.tileAt(x0, z0));
++  const b = bridgeLayout(world, world.tileAt(x1, z1));
++  const layouts = a === b ? [a] : [a, b];
++  for (const layout of layouts) {
++    for (const r of layout.rails) {
++      if (segRect(x0, z0, x1, z1, r.x0, r.z0, r.x1, r.z1)) return true;
++    }
++  }
++  return false;
++}
+--- a/studio/player.js
++++ b/studio/player.js
+@@ -139,9 +139,9 @@
+     this.loaded = true;
+   }
+ 
+-  // Put the body on the ground at (x, z), facing yaw. The map is not touched.
+-  place(x, z, yaw) {
+-    this.pos.set(x, 0, z);
++  // Put the body on the ground at (x, z, y), facing yaw. The map is not touched.
++  place(x, z, yaw, y = 0) {
++    this.pos.set(x, y || 0, z);
+     this.yaw = yaw;
+     this.speed = 0;
+     this.running = false;
+@@ -189,13 +189,26 @@
+       while (d > Math.PI) d -= Math.PI * 2;
+       while (d < -Math.PI) d += Math.PI * 2;
+       this.yaw += d * Math.min(1, dt * TURN_RATE);
+-      this.pos.x += dx * speed * dt;
+-      this.pos.z += dz * speed * dt;
++      const nx = this.pos.x + dx * speed * dt;
++      const nz = this.pos.z + dz * speed * dt;
++      if (opts.blocked) {
++        // rails stop a side step; the other axis can still slide along them
++        if (!opts.blocked(this.pos.x, this.pos.z, nx, this.pos.z)) this.pos.x = nx;
++        if (!opts.blocked(this.pos.x, this.pos.z, this.pos.x, nz)) this.pos.z = nz;
++      } else {
++        this.pos.x = nx;
++        this.pos.z = nz;
++      }
+     }
+     this.speed = speed;
+     this.running = running;
+     this.runBlend = speed > 0.02 ? clamp01((speed - WALK_SPEED) / (RUN_SPEED - WALK_SPEED)) : 0;
+-    this.pos.y = 0; // the ground is flat this pass
++    // Bridge deck and bank landings lift the feet. Ease toward the height so
++    // the step up and down is smooth; everywhere else the ground is 0.
++    const ground = opts.groundAt ? opts.groundAt(this.pos.x, this.pos.z) : 0;
++    const rate = ground > this.pos.y ? 16 : 13;
++    this.pos.y += (ground - this.pos.y) * (1 - Math.exp(-dt * rate));
++    if (Math.abs(ground - this.pos.y) < 0.002) this.pos.y = ground;
+     this.group.position.copy(this.pos);
+     this.group.rotation.y = this.yaw;
+     if (this.kind === 'glb') this._animateGlb(dt, speed);
+--- a/studio/view.js
++++ b/studio/view.js
+@@ -1508,6 +1508,7 @@
+       // wc.el is the look angle: + looks down, - looks up.
+       const wc = this.walkCam;
+       const px = this.target.x, pz = this.target.z;
++      const py = this.follow.pos ? this.follow.pos.y : 0;
+       const fx = Math.sin(wc.yaw), fz = Math.cos(wc.yaw);
+       const rx = -fz, rz = fx;
+       // the camera body stays above the ground; the look angle can go further
+@@ -1516,9 +1517,9 @@
+       const hor = wc.dist * Math.cos(elPos);
+       let cx = px - fx * hor + rx * wc.shoulder;
+       let cz = pz - fz * hor + rz * wc.shoulder;
+-      let cy = wc.eyeY + wc.dist * Math.sin(elPos);
+-      // never under the ground
+-      if (cy < wc.minY) cy = wc.minY;
++      let cy = py + wc.eyeY + wc.dist * Math.sin(elPos);
++      // never under the ground or deck the player stands on
++      if (cy < py + wc.minY) cy = py + wc.minY;
+       // never inside the body column
+       const bx = cx - px, bz = cz - pz;
+       const bd = Math.hypot(bx, bz);
+--- a/studio/world.js
++++ b/studio/world.js
+@@ -481,6 +481,7 @@
+     this.undoStack = [];
+     this.redoStack = [];
+     this.pending = null;
++    this.bridgeEpoch = 0;         // bump on an edit to drop cached bridge layouts
+   }
+ 
+   key(tx, tz) { return tx + ',' + tz; }
+@@ -538,6 +539,7 @@
+   // puts back the tile as it was, not as it was after the first brush mark
+   mark(tile, snap) {
+     tile.dirty = true;
++    this.bridgeEpoch = (this.bridgeEpoch || 0) + 1;
+     // an edit can change the shadow or light on this tile and its neighbours
+     if (this.onEdit) this.onEdit(tile);
+     if (!this.pending) return;
+@@ -682,6 +684,7 @@
+     this.tiles.clear();
+     this.undoStack.length = 0;
+     this.redoStack.length = 0;
++    this.bridgeEpoch = (this.bridgeEpoch || 0) + 1;
+     const t = new Tile(this, 0, 0);
+     this.tiles.set(t.key, t);
+   }
+@@ -711,6 +714,7 @@
+     this.tiles.clear();
+     this.undoStack.length = 0;
+     this.redoStack.length = 0;
++    this.bridgeEpoch = (this.bridgeEpoch || 0) + 1;
+     if (Array.isArray(data.tiles)) {
+       for (const td of data.tiles) {
+         const t = new Tile(this, td.tx | 0, td.tz | 0);
