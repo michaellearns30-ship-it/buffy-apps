@@ -264,6 +264,17 @@ public final class Store {
         try { writeIndex(); } catch (IOException e) { Log.w(TAG, "Could not write the index", e); }
     }
 
+    public synchronized void setSource(String id, String sourceUri) {
+        ensureLoaded();
+        for (Item it : items) {
+            if (it.id.equals(id)) {
+                it.sourceUri = sourceUri;
+                try { writeIndex(); } catch (IOException e) { Log.w(TAG, "Could not write the index", e); }
+                return;
+            }
+        }
+    }
+
     public synchronized void clearSource(String id) {
         ensureLoaded();
         for (Item it : items) {
