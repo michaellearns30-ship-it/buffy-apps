@@ -5,6 +5,7 @@ import { View } from './view.js';
 import { World, TOOLS, SURF, CELL, isItemTool } from './world.js';
 import { ERAS, STYLES, STYLE_LABEL } from './art.js';
 import { Player } from './player.js';
+import { BAKE_SIZE, BAKE_VERSION, bakeSources, bakeTilePixels, encodeBake } from './light.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -484,6 +485,7 @@ function resetWalkControls() {
 function setWalk(on) {
   on = !!on;
   if (on === state.walking) return;
+  if (on && baking) bakeCancel = true;   // walking cancels a bake in progress
   endStroke();
   pointers.clear();
   gesture = null;
@@ -631,6 +633,7 @@ function afterWorldChange() {
   view.syncCells(world);
   view.dirty = true;
   view.grassDirty = true;
+  view.refreshBakes(world);
 }
 
 function download(name, text, type) {
@@ -666,6 +669,7 @@ async function loadBeverly() {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     world.loadJSON(data);
+    applyMapBake(data);
     workTouched = true;
     if (state.style !== 'greywater') setStyle('greywater');
     afterWorldChange();
@@ -685,6 +689,169 @@ async function loadBeverly() {
     toast('Could not load Beverly');
   }
 }
+
+// ---- baked light ---------------------------------------------------------
+// "Bake light" works out the shadows, eaves shade and warm lamp/porch pools
+// once, one tile at a time, into one small compressed picture per tile. The
+// pictures are saved with the map; after that the ground shader only reads a
+// texture, with no real lights and no extra drawing pass. If the bake is
+// stopped or the tab closes before the last tile, nothing is changed yet: the
+// old bake (or none) stays and the map loads fine.
+let baking = false;
+let bakeCancel = false;
+let bakeSignTimer = 0;
+let bakeInfo = null;
+
+function showBakeSign(text, canStop, hideAfter) {
+  const el = $('bakeSign');
+  if (!el) return;
+  clearTimeout(bakeSignTimer);
+  $('bakeText').textContent = text;
+  $('bakeStop').hidden = !canStop;
+  el.hidden = false;
+  if (hideAfter) bakeSignTimer = setTimeout(() => { el.hidden = true; }, hideAfter);
+}
+
+const yieldTurn = () => new Promise((res) => {
+  let done = false;
+  const go = () => { if (!done) { done = true; res(); } };
+  requestAnimationFrame(go);
+  setTimeout(go, 60);
+});
+
+function bakeTileList() {
+  const tiles = [];
+  for (const key of view.tileViews.keys()) {
+    const t = world.tiles.get(key);
+    if (t) tiles.push(t);
+  }
+  // nearest tile first, so the one under the camera is ready soonest
+  const cx = view.target.x, cz = view.target.z;
+  tiles.sort((a, b) => Math.hypot(a.ox - cx, a.oz - cz) - Math.hypot(b.ox - cx, b.oz - cz));
+  return tiles;
+}
+
+function bakePayload() {
+  const tiles = {};
+  let n = 0;
+  for (const t of world.tiles.values()) {
+    if (t.bake) { tiles[t.key] = t.bake; n++; }
+  }
+  if (!n) return null;
+  return { v: BAKE_VERSION, size: BAKE_SIZE, tiles };
+}
+
+function saveNow() {
+  const payload = { w: world.toJSON(), style: state.style };
+  const bk = bakePayload();
+  if (bk) payload.bake = bk;
+  localStorage.setItem(savedKey(), JSON.stringify(payload));
+  return payload;
+}
+
+function applyMapBake(data) {
+  const bk = data && data.bake;
+  if (!bk || bk.v !== BAKE_VERSION || bk.size !== BAKE_SIZE || !bk.tiles) return 0;
+  let n = 0;
+  for (const [key, url] of Object.entries(bk.tiles)) {
+    const t = world.tiles.get(key);
+    if (t && typeof url === 'string' && url.indexOf('data:image/') === 0) {
+      t.bake = url;
+      t.bakeDecoded = undefined;
+      n++;
+    }
+  }
+  return n;
+}
+
+// An edit changes the shadows and pools around the edited tile, so the light
+// baked on that tile and its eight neighbours is dropped until the next bake.
+function dropBakeNear(tx, tz) {
+  let changed = false;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const t = world.tiles.get(world.key(tx + dx, tz + dz));
+    if (t && (t.bake || t.bakeDecoded)) {
+      delete t.bake;
+      delete t.bakeDecoded;
+      changed = true;
+    }
+  }
+  if (changed) view.refreshBakes(world);
+  return changed;
+}
+
+async function runBake() {
+  if (baking) return;
+  const tiles = bakeTileList();
+  if (!tiles.length) { showBakeSign('No tiles to bake', false, 2200); return; }
+  baking = true;
+  bakeCancel = false;
+  bakeInfo = null;
+  $('sheet').hidden = true;
+  hideBeverlyAsk();
+  const t0 = performance.now();
+  const all = [...world.tiles.values()];
+  const done = [];
+  try {
+    for (let i = 0; i < tiles.length; i++) {
+      if (bakeCancel) { showBakeSign('Bake stopped — map not changed', false, 2600); return; }
+      showBakeSign(`Baking light… tile ${i + 1} of ${tiles.length}`, true);
+      await yieldTurn();                      // let the sign show before the work
+      if (bakeCancel) { showBakeSign('Bake stopped — map not changed', false, 2600); return; }
+      const tile = tiles[i];
+      const t1 = performance.now();
+      const src = bakeSources(world, tile, all);
+      const px = bakeTilePixels(tile, src);
+      const url = encodeBake(px);
+      done.push({ tile, px, url, ms: performance.now() - t1 });
+      await yieldTurn();                      // let the phone breathe between tiles
+    }
+    if (bakeCancel) { showBakeSign('Bake stopped — map not changed', false, 2600); return; }
+    // every tile finished: only now is the map and the save changed
+    let bytes = 0;
+    for (const r of done) {
+      r.tile.bake = r.url;
+      r.tile.bakeDecoded = r.px;
+      bytes += r.url.length;
+    }
+    view.refreshBakes(world);
+    let saved = true;
+    try { saveNow(); } catch (e) { saved = false; }
+    const ms = Math.round(performance.now() - t0);
+    bakeInfo = { ms, tiles: done.length, bytes, perTileMs: done.map((r) => Math.round(r.ms)), saved };
+    showBakeSign(`Light baked and ${saved ? 'saved' : 'ready (could not save)'} — ${done.length} tiles, ${Math.round(bytes / 1024)} KB`, false, 3600);
+  } finally {
+    baking = false;
+  }
+}
+
+function clearAllBake() {
+  if (baking) return { tiles: 0, stored: false };
+  let n = 0;
+  for (const t of world.tiles.values()) {
+    if (t.bake || t.bakeDecoded) { delete t.bake; delete t.bakeDecoded; n++; }
+  }
+  view.refreshBakes(world);
+  // strip the bake from the saved copy on this phone; the saved map itself stays
+  let stored = false;
+  try {
+    const raw = localStorage.getItem(savedKey());
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (data && data.bake) {
+        delete data.bake;
+        localStorage.setItem(savedKey(), JSON.stringify(data));
+        stored = true;
+      }
+    }
+  } catch (e) { /* nothing saved or not readable */ }
+  bakeInfo = null;
+  $('sheet').hidden = true;
+  showBakeSign(n ? `Bake cleared — ${n} tiles` : 'No bake to clear', false, 2400);
+  return { tiles: n, stored };
+}
+
+world.onEdit = (tile) => { dropBakeNear(tile.tx, tile.tz); };
 
 const actions = {
   beverly() {
@@ -708,7 +875,7 @@ const actions = {
   },
   save() {
     try {
-      localStorage.setItem(savedKey(), JSON.stringify({ w: world.toJSON(), style: state.style }));
+      saveNow();
       toast('Saved on this device');
     } catch (e) { toast('Could not save here'); }
   },
@@ -718,12 +885,15 @@ const actions = {
       if (!raw) { toast('No saved world'); return; }
       const data = JSON.parse(raw);
       world.loadJSON(data.w);
+      const nb = applyMapBake(data);
       workTouched = true;
       afterWorldChange();
       if (data.style && STYLES.includes(data.style)) setStyle(data.style);
-      toast('World loaded');
+      toast(nb ? `World loaded · ${nb} baked tiles` : 'World loaded');
     } catch (e) { toast('Could not load the saved world'); }
   },
+  bake() { runBake(); },
+  clearBake() { clearAllBake(); },
   clear() {
     world.beginStroke();
     world.clearAll();
@@ -823,6 +993,11 @@ $('btnShadow').addEventListener('click', () => {
 });
 $('menuBtn').addEventListener('click', () => { hideBeverlyAsk(); $('sheet').hidden = false; });
 $('eye').addEventListener('click', () => { setHide(!state.hide.on, state.hide.mode); });
+$('bakeStop').addEventListener('click', () => {
+  if (!baking) return;
+  bakeCancel = true;         // the loop stops before the next tile and changes nothing
+  showBakeSign('Stopping…', false);
+});
 $('sheet').addEventListener('click', (e) => {
   const act = e.target.dataset && e.target.dataset.act;
   if (act) {
@@ -891,6 +1066,32 @@ window.studio = {
   loadSample: () => actions.sample(),
   loadBeverly: () => loadBeverly(),
   hasWork: () => hasWork(),
+  bakeLight: () => runBake(),
+  clearBake: () => clearAllBake(),
+  baking: () => baking,
+  cancelBake: () => { if (baking) bakeCancel = true; },
+  bakeInfo: () => (bakeInfo ? { ...bakeInfo } : null),
+  bakeState: () => {
+    let stored = null;
+    try {
+      const raw = localStorage.getItem(savedKey());
+      const d = raw ? JSON.parse(raw) : null;
+      const b = d && d.bake;
+      stored = { hasBake: !!b, savedBytes: raw ? raw.length : 0 };
+      if (b) { stored.bakeTiles = Object.keys(b.tiles).length; stored.bakeKeys = Object.keys(b.tiles); }
+    } catch (e) { stored = null; }
+    return {
+      baking,
+      tiles: [...view.tileViews.values()].map((tv) => ({
+        key: tv.key,
+        on: tv.mat.uniforms.uBakeOn.value > 0.5,
+        bytes: tv.tile && tv.tile.bake ? tv.tile.bake.length : 0,
+        decoded: !!(tv.tile && tv.tile.bakeDecoded),
+      })),
+      stored,
+      sign: $('bakeSign') && !$('bakeSign').hidden ? $('bakeText').textContent : '',
+    };
+  },
   exportOBJ: () => view.exportOBJ(world).text,
   exportJSON: () => JSON.stringify(world.toJSON()),
   applyEra: (id) => { world.beginStroke(); world.applyEra(id); world.endStroke(); view.dirty = true; },

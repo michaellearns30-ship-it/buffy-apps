@@ -538,6 +538,8 @@ export class World {
   // puts back the tile as it was, not as it was after the first brush mark
   mark(tile, snap) {
     tile.dirty = true;
+    // an edit can change the shadow or light on this tile and its neighbours
+    if (this.onEdit) this.onEdit(tile);
     if (!this.pending) return;
     if (!this.pending.has(tile.key)) this.pending.set(tile.key, { tx: tile.tx, tz: tile.tz, snap: snap || tile.snapshot() });
   }
@@ -560,6 +562,7 @@ export class World {
       const t = this.tile(rec.tx, rec.tz);
       redo.set(k, { tx: t.tx, tz: t.tz, snap: t.snapshot() });
       t.restore(rec.snap);
+      if (this.onEdit) this.onEdit(t);
     }
     this.redoStack.push(redo);
     return true;
@@ -572,6 +575,7 @@ export class World {
       const t = this.tile(rec.tx, rec.tz);
       undo.set(k, { tx: t.tx, tz: t.tz, snap: t.snapshot() });
       t.restore(rec.snap);
+      if (this.onEdit) this.onEdit(t);
     }
     this.undoStack.push(undo);
     return true;

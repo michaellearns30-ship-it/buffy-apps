@@ -5,6 +5,7 @@ import * as THREE from './vendor/three.module.js';
 import { ART, styleColour, hexToRgb01 } from './art.js';
 import { Mesh, addBuilding, addTree, addBush, addRock, addLamp, addBench, addWallSegment, addSnow, fenceLayout, addFencePost, addFencePanel, TREE_FORMS, TREE_SIZE } from './shapes.js';
 import { N, WORLD, CELL, HALF, SURF, eraOf } from './world.js';
+import { BAKE_SIZE, decodeBake } from './light.js';
 
 // Plain display colours everywhere: no linear conversion, so the palette on
 // screen is the palette in art.js.
@@ -29,6 +30,8 @@ uniform sampler2D uSeasonAmt;
 uniform float uSeasonOn;
 uniform sampler2D uShade;
 uniform sampler2D uGlow;
+uniform sampler2D uBake;
+uniform float uBakeOn;
 uniform float uShadeOn;
 uniform vec3 uShadowCol;
 uniform float uN;
@@ -188,6 +191,22 @@ void main() {
       else if (sid < 2.5) sc = mix(col, vec3(0.88, 0.92, 0.95), 0.74);  // winter: pale
       else sc = mix(col, vec3(0.40, 0.72, 0.28), 0.55);                // spring: fresh green
       col = mix(col, sc, samt);
+    }
+  }
+
+  // baked light: one texture read. R = shadow, G = warm pool from lamps and
+  // porch lights. Shadowed ground goes cooler and keeps a little sky fill, so
+  // it is never flat black. A tile with no bake skips this whole block, so it
+  // costs nothing there. No real light is drawn per frame, only this lookup.
+  if (uBakeOn > 0.5) {
+    vec3 bk = texture2D(uBake, uv).rgb;
+    col = mix(col, col * vec3(0.56, 0.65, 0.82) + vec3(0.018, 0.026, 0.044), bk.r);
+    if (uStyle == 3 || uStyle == 4 || uStyle == 6) {
+      // pale styles (paper, low-poly, clay): tint toward warm amber instead of
+      // adding, so a lamp pool stays a soft glow and does not wash out to white
+      col = mix(col, col * vec3(1.06, 0.93, 0.72) + vec3(0.10, 0.05, 0.0), bk.g * 0.9);
+    } else {
+      col += vec3(1.0, 0.76, 0.46) * bk.g * 0.85;
     }
   }
 
@@ -868,6 +887,8 @@ float cNoise(vec2 p) {
     u.uSeasonAmt = { value: tv.seasonAmtTex };
     u.uShade = { value: tv.shadeTex };
     u.uGlow = { value: tv.glowTex };
+    u.uBake = { value: tv.bakeTex };
+    u.uBakeOn = { value: 0 };
     u.uSeasonOn = { value: 0 };
     return new THREE.ShaderMaterial({ uniforms: u, vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG });
   }
@@ -893,6 +914,10 @@ float cNoise(vec2 p) {
     tv.shadeTex = tex(tv.shadeData, THREE.LinearFilter);
     tv.glowData = new Uint8Array(N * N * 4);
     tv.glowTex = tex(tv.glowData, THREE.LinearFilter, THREE.RGBAFormat);
+    // baked light starts as a 1 x 1 black stand-in until a bake is loaded
+    tv.bakeTex = this.blankBakeTex();
+    tv.bakeRef = null;
+    tv.bakeSrc = null;
     tv.mat = this.makeTileMaterial(tv);
     tv.ground = new THREE.Mesh(groundGeometry(), tv.mat);
     tv.ground.position.set(tile.ox, 0, tile.oz);
@@ -911,9 +936,76 @@ float cNoise(vec2 p) {
     this.scene.remove(tv.ground);
     tv.ground.geometry.dispose();
     tv.mat.dispose();
-    for (const t of [tv.idTex, tv.seasonIdTex, tv.seasonAmtTex, tv.shadeTex, tv.glowTex]) t.dispose();
+    for (const t of [tv.idTex, tv.seasonIdTex, tv.seasonAmtTex, tv.shadeTex, tv.glowTex, tv.bakeTex]) t.dispose();
+    // the compressed bake stays on the tile; its 256 x 256 pixels are made
+    // again from it when the tile scrolls back into view, so memory is freed
+    if (tv.tile && tv.tile.bake) tv.tile.bakeDecoded = undefined;
     if (tv.solid) { this.scene.remove(tv.solid); tv.solid.geometry.dispose(); tv.solid.material.dispose(); }
     if (tv.outline) { this.scene.remove(tv.outline); tv.outline.geometry.dispose(); tv.outline.material.dispose(); }
+  }
+
+  blankBakeTex() {
+    const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    t.needsUpdate = true;
+    return t;
+  }
+
+  // Baked light for one tile view. tile.bake holds the small compressed image
+  // saved with the map; tile.bakeDecoded holds its 256 x 256 pixels while the
+  // tile is on screen. The pixels go into one data texture read by the ground
+  // shader. No bake: a 1 x 1 stand-in and uBakeOn = 0, so the shader skips it.
+  syncTileBake(tv, tile) {
+    if (!tile) {
+      if (tv.bakeRef !== null) this.setTileBake(tv, null);
+      tv.bakeSrc = null;
+      return;
+    }
+    if (tile.bake && !tile.bakeDecoded && tv.bakeSrc !== tile.bake) {
+      const src = tile.bake;
+      tv.bakeSrc = src;
+      decodeBake(src).then((px) => {
+        if (tile.bake !== src) return;          // cleared or replaced while reading
+        tile.bakeDecoded = px;
+        const cur = this.tileViews.get(tile.key);
+        if (cur && cur.tile === tile) this.setTileBake(cur, px);
+      }).catch(() => { /* a bad image just stays unbaked */ });
+    }
+    if (!tile.bake) tv.bakeSrc = null;
+    const px = (tile.bake && tile.bakeDecoded) || null;
+    if (tv.bakeRef !== px) this.setTileBake(tv, px);
+  }
+
+  setTileBake(tv, px) {
+    const old = tv.bakeTex;
+    let t;
+    if (px && px.length === BAKE_SIZE * BAKE_SIZE * 4) {
+      t = new THREE.DataTexture(px, BAKE_SIZE, BAKE_SIZE, THREE.RGBAFormat);
+      t.magFilter = THREE.LinearFilter;
+      t.minFilter = THREE.LinearFilter;
+      t.generateMipmaps = false;
+      t.needsUpdate = true;
+      tv.mat.uniforms.uBakeOn.value = 1;
+    } else {
+      t = this.blankBakeTex();
+      tv.mat.uniforms.uBakeOn.value = 0;
+    }
+    tv.bakeTex = t;
+    tv.mat.uniforms.uBake.value = t;
+    tv.bakeRef = px || null;
+    if (old) old.dispose();
+  }
+
+  // Every tile on screen takes its current bake, or drops it. Called after a
+  // bake, a clear, a load or a world change.
+  refreshBakes(world) {
+    for (const [key, tv] of this.tileViews) {
+      const tile = world.tiles.get(key) || null;
+      tv.tile = tile;
+      this.syncTileBake(tv, tile);
+    }
   }
 
   updateTileTextures(tv, tile) {
@@ -959,6 +1051,7 @@ float cNoise(vec2 p) {
       const tile = world.tile(tx, tz);
       let tv = this.tileViews.get(key);
       if (!tv) { tv = this.makeTileView(tile); changed = true; }
+      tv.tile = tile;
       if (tile.dirty || this.dirty) {
         if (tile.dirty) this.updateTileTextures(tv, tile);
         this.buildTileSolids(tv, tile);
@@ -966,6 +1059,7 @@ float cNoise(vec2 p) {
         changed = true;
         rebuilt.add(key);
       }
+      this.syncTileBake(tv, tile);
     }
     // A fence that crosses a tile edge reads the cells of the next tile, so
     // when one tile is rebuilt its neighbour on that edge is rebuilt too.

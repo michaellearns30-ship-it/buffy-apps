@@ -99,6 +99,8 @@
   </div>
 </div>
 
+<div id="bakeSign" role="status" aria-live="polite" hidden><span id="bakeText"></span><button id="bakeStop" type="button">Stop</button></div>
+
 <div id="walkUi" hidden>
   <div id="stick" aria-label="Move: push to walk, further to run, top spot to lock run"><i id="stickLock" aria-hidden="true"></i><i id="stickKnob"></i></div>
   <div id="runLock" role="status" aria-live="polite" hidden>Run locked</div>
@@ -122,6 +124,9 @@
     <button data-act="clear">Clear world</button>
     <button data-act="json">Export JSON</button>
     <button data-act="obj">Export OBJ</button>
+    <h2>Light</h2>
+    <button data-act="bake">Bake light</button>
+    <button data-act="clearBake">Clear bake</button>
     <h2>Hide buttons</h2>
     <div class="hideRow">
       <button data-act="hideTools">Hide tool row</button>
