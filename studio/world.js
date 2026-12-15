@@ -4,6 +4,7 @@
 // Tiles join edge to edge: no wall, no gap, no second island.
 
 import { ERAS, ERA_BY_ID } from './art.js';
+import { packWindows, unpackWindows } from './windows.js';
 
 export const N = 256;               // cells per tile side
 export const WORLD = 64;            // tile side in units
@@ -33,6 +34,7 @@ export const TOOLS = [
   { id: 'water', label: 'Water', ico: '≈' },
   { id: 'season', label: 'Season', ico: '❄' },
   { id: 'build', label: 'Build', ico: '⌂' },
+  { id: 'windows', label: 'Windows', ico: '▥' },
   { id: 'expand', label: 'Expand', ico: '⊞' },
   { id: 'erase', label: 'Erase', ico: '⌫' },
 ];
@@ -259,6 +261,7 @@ export class Tile {
       item.floors = extra.floors;
       item.era = extra.era;
       item.rot = 0;
+      if (extra && Array.isArray(extra.win)) item.win = extra.win;
     }
     this.items.push(item);
     return item;
@@ -454,10 +457,14 @@ export class Tile {
       rle: rleOf(this.cells),
       season: rleOf(this.season),
       walls: Array.from(this.walls.entries()).map(([k, w]) => [k, w.kind === 'wall' ? 0 : 1, w.axis]),
-      items: this.items.map((it) => ({
-        k: it.kind, x: +it.x.toFixed(2), z: +it.z.toFixed(2), r: +it.rot.toFixed(2),
-        s: +it.scale.toFixed(2), f: it.floors || 0, e: it.era || '', t: it.form || '',
-      })),
+      items: this.items.map((it) => {
+        const o = {
+          k: it.kind, x: +it.x.toFixed(2), z: +it.z.toFixed(2), r: +it.rot.toFixed(2),
+          s: +it.scale.toFixed(2), f: it.floors || 0, e: it.era || '', t: it.form || '',
+        };
+        if (Array.isArray(it.win)) o.w = packWindows(it.win);
+        return o;
+      }),
     };
   }
 
@@ -466,10 +473,15 @@ export class Tile {
     this.cells = unrle(data.rle, N * N);
     this.season = Array.isArray(data.season) ? unrle(data.season, N * N) : new Uint8Array(N * N);
     this.walls = new Map((data.walls || []).map(([k, kind, axis]) => [k, { kind: kind === 0 ? 'wall' : 'fence', axis }]));
-    this.items = (data.items || []).map((it) => ({
-      kind: it.k, x: it.x, z: it.z, rot: it.r || 0, scale: it.s || 1, seed: this.seedCount++,
-      floors: it.f || 0, era: it.e || ERAS[0].id, form: it.t || '',
-    }));
+    this.items = (data.items || []).map((it) => {
+      const item = {
+        kind: it.k, x: it.x, z: it.z, rot: it.r || 0, scale: it.s || 1, seed: this.seedCount++,
+        floors: it.f || 0, era: it.e || ERAS[0].id, form: it.t || '',
+      };
+      const win = unpackWindows(it.w);
+      if (win !== undefined) item.win = win;
+      return item;
+    });
     this.dirty = true;
   }
 }
