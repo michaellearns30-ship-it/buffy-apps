@@ -2,11 +2,16 @@
 // One finger paints, two fingers move the camera, a button switches the mode.
 
 import { View } from './view.js';
-import { World, TOOLS, SURF, CELL, isItemTool } from './world.js';
+import { World, TOOLS, SURF, CELL, isItemTool, eraOf } from './world.js';
 import { ERAS, STYLES, STYLE_LABEL } from './art.js';
 import { Player } from './player.js';
 import { BAKE_SIZE, BAKE_VERSION, bakeSources, bakeTilePixels, encodeBake } from './light.js';
 import { bridgeGround, bridgeBlocked } from './bridge.js';
+import {
+  buildingMetrics, windowWalls, houseLayout, defaultWindows, normalizeWindows,
+  windowFits, windowWorldCenter, pickWindowAt, pickBuilding, findWindowSlot, makeWindowAt,
+  WIN_SIZE_STEP, WIN_SIZE_MIN, WIN_SIZE_MAX, WIN_PUSH_STEP, WIN_PUSH_MIN, WIN_PUSH_MAX,
+} from './windows.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -27,7 +32,7 @@ const state = {
   wallWidth: 1,             // wall strip width in wall cells (1 to 6)
   season: 1,                // season brush: 1 autumn, 2 winter, 3 spring, 0 none
   treeForm: 'round',
-  size: { grass: 3, road: 3, wall: 2, tree: 2, bush: 2, lamp: 1, bench: 1, rock: 2, water: 4, season: 4, build: 2, expand: 4, erase: 3 },
+  size: { grass: 3, road: 3, wall: 2, tree: 2, bush: 2, lamp: 1, bench: 1, rock: 2, water: 4, season: 4, build: 2, expand: 4, erase: 3, windows: 2 },
   era: ERAS[1].id,
   floors: 2,
   shadows: true,
@@ -36,6 +41,10 @@ const state = {
   // 'tools' = bottom tool row only. The Menu sets the mode; the eye follows it.
   hide: { on: false, mode: 'all' },
 };
+
+// Hand window edit for one building. Null when not editing.
+let winEdit = null;   // { item, sel, arm, msg }
+const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // ---- hide the buttons ----------------------------------------------------
 // The choice is kept on the device, so the app opens the way it was left.
@@ -109,6 +118,7 @@ function buildToolButtons() {
 }
 
 function setTool(id) {
+  if (winEdit && id !== 'windows') exitWindowEdit();
   state.tool = id;
   for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.tool === id);
   $('roadRow').hidden = id !== 'road';
@@ -128,6 +138,291 @@ function setStyle(key) {
   // the rain overlay belongs to the neon night style only
   document.body.dataset.style = key;
   for (const b of document.querySelectorAll('#styles button')) b.classList.toggle('on', b.dataset.style === key);
+  if (winEdit) {
+    // the pixel style snaps building sizes, so a picked window can fall off
+    const m = winMetrics(winEdit.item);
+    const walls = windowWalls(winEdit.item, m.era, m.w, m.d, m.fh, m.h);
+    const list = currentWindowList();
+    if (winEdit.sel >= list.length || (winEdit.sel >= 0 && !windowFits(list[winEdit.sel], walls))) {
+      winEdit.sel = -1;
+      view.windowSel = null;
+    }
+    updateWinPanel();
+  }
+}
+
+// ---- hand window edit ----------------------------------------------------
+function winMetrics(item) {
+  const era = eraOf(item);
+  const style = view.style;
+  const m = buildingMetrics(era, style, item.floors || 1);
+  return { era, style, ...m };
+}
+
+function currentWindowList() {
+  if (!winEdit) return [];
+  const m = winMetrics(winEdit.item);
+  return Array.isArray(winEdit.item.win) ? winEdit.item.win : defaultWindows(winEdit.item, m.era, m.style);
+}
+
+function setWinMsg(text) {
+  if (winEdit) winEdit.msg = text;
+}
+
+function updateWinPanel() {
+  const panel = $('winPanel');
+  if (!panel) return;
+  if (!winEdit) { panel.hidden = true; return; }
+  panel.hidden = false;
+  const item = winEdit.item;
+  const m = winMetrics(item);
+  const walls = windowWalls(item, m.era, m.w, m.d, m.fh, m.h);
+  const list = currentWindowList();
+  const sel = winEdit.sel >= 0 && winEdit.sel < list.length ? winEdit.sel : -1;
+  if (sel !== winEdit.sel) winEdit.sel = sel;
+  const front = list.filter((w) => walls[w.wall] && walls[w.wall].front);
+  $('winPick').textContent = sel >= 0
+    ? `Picked window · ${list[sel].shape}${windowFits(list[sel], walls) ? '' : ' (outside wall)'}`
+    : `All front wall windows (${front.length})`;
+  const targets = sel >= 0 ? [list[sel]] : front;
+  const sameShape = targets.length && targets.every((w) => w.shape === targets[0].shape) ? targets[0].shape : '';
+  for (const b of document.querySelectorAll('#winPanel [data-win="shape"]')) {
+    b.classList.toggle('on', b.dataset.val === sameShape);
+  }
+  $('winErase').classList.toggle('on', winEdit.arm === 'erase');
+  $('winAdd').classList.toggle('on', winEdit.arm === 'add');
+  $('winMsg').textContent = winEdit.msg || 'Tap a window to pick it, or use Add.';
+}
+
+function enterWindowEdit(item) {
+  if (winEdit) {
+    const old = winEdit.item;
+    const ot = world.tileAt(old.x, old.z);
+    if (ot) ot.dirty = true;
+  }
+  winEdit = { item, sel: -1, arm: null, msg: 'Tap a window to pick it, or use Add.' };
+  view.windowSel = null;
+  updateWinPanel();
+}
+
+function exitWindowEdit() {
+  if (winEdit) {
+    const t = world.tileAt(winEdit.item.x, winEdit.item.z);
+    if (t) t.dirty = true;
+  }
+  winEdit = null;
+  view.windowSel = null;
+  const panel = $('winPanel');
+  if (panel) panel.hidden = true;
+}
+
+// Replace the whole building item on every edit, so the tile snapshot keeps
+// the old window data for Undo.
+function applyWindowEdit(mutator) {
+  if (!winEdit) return false;
+  const item = winEdit.item;
+  const tile = world.tileAt(item.x, item.z);
+  const idx = tile.items.indexOf(item);
+  if (idx < 0) { exitWindowEdit(); return false; }
+  const m = winMetrics(item);
+  const had = Array.isArray(item.win);
+  const list = had ? item.win.map((w) => ({ ...w })) : defaultWindows(item, m.era, m.style);
+  const prevKey = JSON.stringify(list);
+  const res = mutator(list, m, item);
+  if (!res) return false;
+  const nextList = normalizeWindows(res.list);
+  if (JSON.stringify(nextList) === prevKey) {
+    if (res.sel !== undefined) winEdit.sel = res.sel;
+    if (res.msg) winEdit.msg = res.msg;
+    updateWinPanel();
+    return false;
+  }
+  world.beginStroke();
+  const snap = tile.snapshot();
+  const nextItem = { ...item, win: nextList };
+  tile.items[idx] = nextItem;
+  world.mark(tile, snap);
+  world.endStroke();
+  winEdit.item = nextItem;
+  workTouched = true;
+  if (res.sel !== undefined) winEdit.sel = res.sel;
+  winEdit.msg = res.msg || 'Window updated.';
+  const walls = windowWalls(nextItem, m.era, m.w, m.d, m.fh, m.h);
+  if (winEdit.sel >= nextList.length || (winEdit.sel >= 0 && !windowFits(nextList[winEdit.sel], walls))) {
+    winEdit.sel = -1;
+  }
+  view.windowSel = winEdit.sel >= 0 ? { item: nextItem, index: winEdit.sel } : null;
+  tile.dirty = true;
+  updateWinPanel();
+  return true;
+}
+
+function changeWindowProp(kind, val) {
+  applyWindowEdit((list, m, item) => {
+    const walls = windowWalls(item, m.era, m.w, m.d, m.fh, m.h);
+    const sel = winEdit.sel >= 0 && winEdit.sel < list.length ? winEdit.sel : -1;
+    const idxs = sel >= 0 ? [sel] : list.map((w, i) => i).filter((i) => walls[list[i].wall] && walls[list[i].wall].front);
+    if (!idxs.length) return { list, sel, msg: 'No front wall window here. Tap Add to place one.' };
+    for (const i of idxs) {
+      const w = list[i];
+      if (kind === 'shape') list[i] = { ...w, shape: val };
+      else if (kind === 'size') list[i] = { ...w, size: clampNum(Number((w.size + val * WIN_SIZE_STEP).toFixed(2)), WIN_SIZE_MIN, WIN_SIZE_MAX) };
+      else if (kind === 'push') list[i] = { ...w, push: clampNum(Number((w.push + val * WIN_PUSH_STEP).toFixed(3)), WIN_PUSH_MIN, WIN_PUSH_MAX) };
+    }
+    return { list, sel, msg: sel >= 0 ? 'Picked window updated.' : 'Front wall windows updated.' };
+  });
+}
+
+function changeWindowCount(dir) {
+  applyWindowEdit((list, m, item) => {
+    const walls = windowWalls(item, m.era, m.w, m.d, m.fh, m.h);
+    const lay = houseLayout(item, m.era, m.w, m.d, m.fh, m.h);
+    const sel = winEdit.sel >= 0 && winEdit.sel < list.length ? winEdit.sel : -1;
+    // Try the picked window's row first, then every other row already on that
+    // wall, so Count More can fill a gap left on an upper floor.
+    const trySlot = (wallId, base) => {
+      const ys = [base.y];
+      for (const w of list) {
+        if (w.wall !== wallId) continue;
+        if (!ys.some((v) => Math.abs(v - w.y) < 0.02)) ys.push(w.y);
+      }
+      for (const y of ys) {
+        const slot = findWindowSlot(list, wallId, walls, m.era, lay, { ...base, wall: wallId, y });
+        if (slot) return slot;
+      }
+      return null;
+    };
+    if (sel >= 0) {
+      const wallId = list[sel].wall;
+      const group = list.map((w, i) => i).filter((i) => list[i].wall === wallId);
+      if (dir > 0) {
+        const slot = trySlot(wallId, list[sel]);
+        if (!slot) return { list, sel, msg: 'No room for another window on this wall.' };
+        list.push(slot);
+        return { list, sel: list.length - 1, msg: 'Another window added.' };
+      }
+      if (!group.length) return { list, sel, msg: 'No window to remove.' };
+      let rm = group[group.length - 1];
+      if (group.length > 1 && rm === sel) rm = group[group.length - 2];
+      list.splice(rm, 1);
+      let ns = sel;
+      if (rm < ns) ns--; else if (rm === ns) ns = -1;
+      return { list, sel: ns, msg: 'One window removed.' };
+    }
+    const frontIdx = list.map((w, i) => i).filter((i) => walls[list[i].wall] && walls[list[i].wall].front);
+    if (dir > 0) {
+      let base;
+      if (frontIdx.length) {
+        const ys = frontIdx.map((i) => list[i].y);
+        base = { ...list[frontIdx[0]], y: ys.reduce((a, b) => a + b, 0) / ys.length, push: 0 };
+      } else {
+        base = { wall: 'front', u: 0.5, y: 0.55, shape: 'square', size: 1, push: 0 };
+      }
+      let slot = trySlot('front', { ...base, wall: 'front' });
+      if (!slot && walls.bayFront) slot = trySlot('bayFront', { ...base, wall: 'bayFront' });
+      if (!slot) return { list, sel: -1, msg: 'No room for another front window.' };
+      list.push(slot);
+      return { list, sel: -1, msg: 'Front window added.' };
+    }
+    if (!frontIdx.length) return { list, sel: -1, msg: 'No front wall windows to remove.' };
+    const rm = frontIdx[frontIdx.length - 1];
+    list.splice(rm, 1);
+    return { list, sel: -1, msg: 'Front window removed.' };
+  });
+}
+
+function armWindowAction(action) {
+  if (!winEdit) return;
+  winEdit.arm = winEdit.arm === action ? null : action;
+  winEdit.msg = winEdit.arm === 'erase' ? 'Erase: tap a window to remove it.'
+    : winEdit.arm === 'add' ? 'Add: tap the wall where the window should go.'
+    : 'Tap a window to pick it, or use Add.';
+  updateWinPanel();
+}
+
+function addWindowAtHit(hit) {
+  if (!winEdit) return;
+  applyWindowEdit((list, m, item) => {
+    const walls = windowWalls(item, m.era, m.w, m.d, m.fh, m.h);
+    const win = makeWindowAt(hit.wallId, hit.u, hit.y, list, walls);
+    if (!win) return { list, sel: winEdit.sel, msg: 'Does not fit on the wall there.' };
+    list.push(win);
+    return { list, sel: list.length - 1, msg: 'Window added where you tapped.', arm: null };
+  });
+  winEdit.arm = null;
+  updateWinPanel();
+}
+
+function eraseWindowAtHit(hit) {
+  if (!winEdit) return;
+  if (!hit || hit.index < 0) {
+    winEdit.msg = 'Tap a window to remove it.';
+    updateWinPanel();
+    return;
+  }
+  const idx = hit.index;
+  applyWindowEdit((list, m, item) => {
+    if (idx >= list.length) return null;
+    list.splice(idx, 1);
+    let ns = winEdit.sel;
+    if (idx < ns) ns--; else if (idx === ns) ns = -1;
+    return { list, sel: ns, msg: 'Window removed.', arm: null };
+  });
+  winEdit.arm = null;
+  updateWinPanel();
+}
+
+function onWindowTap(ray) {
+  if (!winEdit) {
+    const b = pickBuilding(ray, world, view.style);
+    if (b) {
+      enterWindowEdit(b.item);
+    } else {
+      $('winMsg').textContent = 'Tap a building to edit its windows.';
+    }
+    return;
+  }
+  const item = winEdit.item;
+  const m = winMetrics(item);
+  const walls = windowWalls(item, m.era, m.w, m.d, m.fh, m.h);
+  const list = currentWindowList();
+  const hit = pickWindowAt(item, m.era, m.style, ray, walls, list);
+  const armed = winEdit.arm;
+  if (armed === 'add') {
+    if (!hit) { winEdit.msg = 'Tap the wall to place a window.'; updateWinPanel(); return; }
+    addWindowAtHit(hit);
+    return;
+  }
+  if (armed === 'erase') {
+    eraseWindowAtHit(hit);
+    return;
+  }
+  const b = pickBuilding(ray, world, view.style);
+  if (b && b.item !== item && (!hit || b.t < hit.t)) { enterWindowEdit(b.item); return; }
+  if (hit && hit.index >= 0) {
+    winEdit.sel = hit.index;
+    winEdit.msg = 'Window picked. The buttons change this one.';
+  } else {
+    winEdit.sel = -1;
+    winEdit.msg = hit ? 'No window there. The buttons change the front wall.' : 'Tap a building to edit its windows.';
+  }
+  const hasWin = Array.isArray(item.win);
+  view.windowSel = hasWin && winEdit.sel >= 0 ? { item, index: winEdit.sel } : null;
+  if (hasWin) {
+    const t = world.tileAt(item.x, item.z);
+    if (t) t.dirty = true;
+  }
+  updateWinPanel();
+}
+
+function onWinButton(act, val) {
+  if (act === 'done') { exitWindowEdit(); return; }
+  if (!winEdit) return;
+  if (act === 'shape') changeWindowProp('shape', val);
+  else if (act === 'count') changeWindowCount(Number(val));
+  else if (act === 'size') changeWindowProp('size', Number(val));
+  else if (act === 'push') changeWindowProp('push', Number(val));
+  else if (act === 'erase' || act === 'add') armWindowAction(act);
 }
 
 function setMode(m) {
@@ -346,6 +641,11 @@ function onDown(ev) {
     gesture = { x: ev.clientX, y: ev.clientY, two: false };
     return;
   }
+  if (state.tool === 'windows') {
+    const ray = view.ray(nx, ny);
+    if (ray) onWindowTap(ray);
+    return;
+  }
   const p = view.groundPoint(nx, ny);
   if (!p) return;
   if (isItemTool(state.tool)) {
@@ -489,6 +789,7 @@ function setWalk(on) {
   on = !!on;
   if (on === state.walking) return;
   if (on && baking) bakeCancel = true;   // walking cancels a bake in progress
+  if (on && winEdit) exitWindowEdit();
   endStroke();
   pointers.clear();
   gesture = null;
@@ -633,6 +934,7 @@ camEl.addEventListener('pointercancel', camUp);
 
 // ---- world actions -------------------------------------------------------
 function afterWorldChange() {
+  if (winEdit) exitWindowEdit();
   view.syncCells(world);
   view.dirty = true;
   view.grassDirty = true;
@@ -667,6 +969,7 @@ function hideBeverlyAsk() {
 // Beverly: the first area of Greywater, saved as studio/maps/beverly.json in
 // the same save format the Export JSON button writes.
 async function loadBeverly() {
+  if (winEdit) exitWindowEdit();
   try {
     const res = await fetch('./maps/beverly.json');
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -869,6 +1172,7 @@ const actions = {
     hideBeverlyAsk();
   },
   sample() {
+    if (winEdit) exitWindowEdit();
     world.sampleScene();
     workTouched = true;
     view.syncCells(world);
@@ -883,6 +1187,7 @@ const actions = {
     } catch (e) { toast('Could not save here'); }
   },
   load() {
+    if (winEdit) exitWindowEdit();
     try {
       const raw = localStorage.getItem(savedKey());
       if (!raw) { toast('No saved world'); return; }
@@ -898,6 +1203,7 @@ const actions = {
   bake() { runBake(); },
   clearBake() { clearAllBake(); },
   clear() {
+    if (winEdit) exitWindowEdit();
     world.beginStroke();
     world.clearAll();
     world.endStroke();
@@ -932,6 +1238,9 @@ setMode('paint');
 
 for (const b of document.querySelectorAll('#styles button')) {
   b.addEventListener('click', () => setStyle(b.dataset.style));
+}
+for (const b of document.querySelectorAll('#winPanel [data-win]')) {
+  b.addEventListener('click', () => onWinButton(b.dataset.win, b.dataset.val));
 }
 for (const b of document.querySelectorAll('#roadSurf button')) {
   b.addEventListener('click', () => {
@@ -975,6 +1284,7 @@ $('floorsDown').addEventListener('click', () => {
   $('floorsVal').textContent = state.floors;
 });
 $('applyEra').addEventListener('click', () => {
+  if (winEdit) exitWindowEdit();
   world.beginStroke();
   const n = world.applyEra(state.era);
   world.endStroke();
@@ -985,9 +1295,11 @@ $('applyEra').addEventListener('click', () => {
 $('mode').addEventListener('click', () => setMode(state.mode === 'paint' ? 'camera' : 'paint'));
 $('walk').addEventListener('click', () => setWalk(!state.walking));
 $('undo').addEventListener('click', () => {
+  if (winEdit) exitWindowEdit();
   if (world.undo()) afterWorldChange();
 });
 $('redo').addEventListener('click', () => {
+  if (winEdit) exitWindowEdit();
   if (world.redo()) afterWorldChange();
 });
 $('btnShadow').addEventListener('click', () => {
@@ -1067,7 +1379,7 @@ requestAnimationFrame(frame);
 window.studio = {
   view, world, state,
   setStyle, setTool, setMode,
-  load: (data) => { world.loadJSON(data); afterWorldChange(); },
+  load: (data) => { if (winEdit) exitWindowEdit(); world.loadJSON(data); afterWorldChange(); },
   loadSample: () => actions.sample(),
   loadBeverly: () => loadBeverly(),
   hasWork: () => hasWork(),
@@ -1099,7 +1411,41 @@ window.studio = {
   },
   exportOBJ: () => view.exportOBJ(world).text,
   exportJSON: () => JSON.stringify(world.toJSON()),
-  applyEra: (id) => { world.beginStroke(); world.applyEra(id); world.endStroke(); view.dirty = true; },
+  applyEra: (id) => { if (winEdit) exitWindowEdit(); world.beginStroke(); world.applyEra(id); world.endStroke(); view.dirty = true; },
+  windowEditState() {
+    const panel = $('winPanel');
+    if (!winEdit) return { editing: false, panel: panel ? !panel.hidden : false };
+    const item = winEdit.item;
+    const m = winMetrics(item);
+    const walls = windowWalls(item, m.era, m.w, m.d, m.fh, m.h);
+    const list = currentWindowList();
+    const tile = world.tileAt(item.x, item.z);
+    return {
+      editing: true, panel: !panel.hidden, tool: state.tool,
+      x: item.x, z: item.z, era: item.era, form: item.form || '',
+      itemIndex: tile.items.indexOf(item), hasWinData: Array.isArray(item.win),
+      sel: winEdit.sel, arm: winEdit.arm, msg: winEdit.msg,
+      count: list.length,
+      visible: list.filter((w) => windowFits(w, walls)).length,
+      walls: Object.keys(walls),
+      windows: list.map((w) => ({ ...w, fits: windowFits(w, walls) })),
+      frontCount: list.filter((w) => walls[w.wall] && walls[w.wall].front).length,
+    };
+  },
+  windowAction: (act, val) => onWinButton(act, val),
+  windowScreen(index) {
+    if (!winEdit) return null;
+    const item = winEdit.item;
+    const m = winMetrics(item);
+    const walls = windowWalls(item, m.era, m.w, m.d, m.fh, m.h);
+    const list = currentWindowList();
+    const win = list[index];
+    if (!win) return null;
+    const c = windowWorldCenter(item, win, walls);
+    if (!c) return null;
+    const p = view.project(c[0], c[1], c[2]);
+    return { px: p[0], py: p[1], behind: p[2] < -1 || p[2] > 1, world: c, wall: win.wall };
+  },
   stats() {
     const s = view.stats || {};
     return { ms: medianFrameMs(), calls: s.calls, tris: s.tris, tufts: s.tufts, flowers: s.flowers, labels: STYLE_LABEL };

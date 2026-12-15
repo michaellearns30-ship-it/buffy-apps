@@ -4,6 +4,7 @@
 
 import { styleColour, shade } from './art.js';
 import { addChicagoHouse } from './chicago.js';
+import { drawEditedWindows } from './windows.js';
 import { CELL, HALF, SURF } from './world.js';
 
 const colourCache = new Map();
@@ -688,6 +689,7 @@ export function addBuilding(m, item, style) {
   const { w, d, fh, h: H } = buildingSize(era, style, item.floors);
   const seed = item.seed || 1;
   const r = rng(seed);
+  const edited = Array.isArray(item.win);
   m.origin(item.x, 0.02, item.z, item.rot || 0);
   const wall = era.wall;
   const wallCol = r() > 0.72 ? era.wall2 : wall;
@@ -708,7 +710,7 @@ export function addBuilding(m, item, style) {
     const cols = Math.max(1, Math.min(3, Math.round(w / 1.6)));
     const gap = w / (cols + 1);
     const winH = Math.min(fh * 0.46, 0.82);
-    for (let f = 1; f < item.floors; f++) {
+    if (!edited) for (let f = 1; f < item.floors; f++) {
       const y = f * fh + fh * 0.45;
       for (let c = 0; c < cols; c++) {
         const x = -w / 2 + gap * (c + 1);
@@ -716,6 +718,7 @@ export function addBuilding(m, item, style) {
         m.cpanel(x, y, -d / 2, gap * 0.62, winH, era.window, -1, shade(wallCol, -0.26));
       }
     }
+    if (edited) drawEditedWindows(m, item, era, style, w, d, fh, H);
     const doorW = Math.min(0.9, w * 0.3), doorH = Math.min(fh * 0.86, 1.4);
     m.cpanel(0, doorH / 2 + 0.04, d / 2, doorW, doorH, era.door, 1, shade(wallCol, -0.3));
     // soft roof: two rounded slabs, the top one smaller
@@ -735,7 +738,7 @@ export function addBuilding(m, item, style) {
     const gap = w / (cols + 1);
     const winH = Math.min(fh * 0.46, 0.85);
     const lit = ['#ffe6b0', '#cfe8ff', '#ffd08a'];
-    for (let f = 1; f < item.floors; f++) {
+    if (!edited) for (let f = 1; f < item.floors; f++) {
       const y = f * fh + fh * 0.45;
       for (let c = 0; c < cols; c++) {
         const x = -w / 2 + gap * (c + 1);
@@ -744,6 +747,7 @@ export function addBuilding(m, item, style) {
         m.box(x, y, d / 2 + 0.02, gap * 0.6, winH, 0.07, hex);
       }
     }
+    if (edited) drawEditedWindows(m, item, era, style, w, d, fh, H);
     const doorW = Math.min(0.95, w * 0.3), doorH = Math.min(fh * 0.86, 1.45);
     m.box(0, doorH / 2 + 0.02, d / 2 + 0.02, doorW, doorH, 0.07, shade(era.door, -0.7));
     // glowing sign: two dimmer panels behind it paint the spill on the wall
@@ -772,7 +776,7 @@ export function addBuilding(m, item, style) {
     const cols = Math.max(1, Math.min(3, Math.round(w / 1.7)));
     const gap = w / (cols + 1);
     const winH = Math.min(fh * 0.5, 0.9);
-    for (let f = 1; f < item.floors; f++) {
+    if (!edited) for (let f = 1; f < item.floors; f++) {
       const y = f * fh + fh * 0.45;
       for (let c = 0; c < cols; c++) {
         const x = -w / 2 + gap * (c + 1);
@@ -780,6 +784,7 @@ export function addBuilding(m, item, style) {
         m.box(x, y, -d / 2 - 0.02, gap * 0.66, winH, 0.08, era.window);
       }
     }
+    if (edited) drawEditedWindows(m, item, era, style, w, d, fh, H);
     const doorW = Math.min(0.95, w * 0.3), doorH = Math.min(fh * 0.86, 1.45);
     m.box(0, doorH / 2 + 0.02, d / 2 + 0.02, doorW, doorH, 0.08, era.door);
     lowRoof(m, era, w, d, H);
@@ -802,7 +807,8 @@ export function addBuilding(m, item, style) {
     }
   }
   groundFloor(m, era, style, w, d, fh);
-  windowRow(m, era, style, item.floors, w, d, fh, H, r);
+  if (edited) drawEditedWindows(m, item, era, style, w, d, fh, H);
+  else windowRow(m, era, style, item.floors, w, d, fh, H, r);
 
   if (era.id === 'medieval' || era.id === 'west') {
     for (const sx of [-1, 1]) m.box(sx * (w / 2 - 0.08), H / 2, d / 2 - 0.06, 0.12, H, 0.12, era.trim);

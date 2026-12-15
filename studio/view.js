@@ -762,7 +762,10 @@ float cNoise(vec2 p) {
     };
     for (const it of tile.items) {
       const season = seasonOf(it);
-      if (it.kind === 'build') addBuilding(m, { ...it, eraDef: eraOf(it), season }, style);
+      if (it.kind === 'build') {
+        const sel = this.windowSel && this.windowSel.item === it ? this.windowSel.index : -1;
+        addBuilding(m, { ...it, eraDef: eraOf(it), season, _winSel: sel }, style);
+      }
       else if (it.kind === 'tree') {
         if (Math.hypot(it.x - cp.x, it.z - cp.z) > nearDist) far.push(it);
         else {
@@ -1598,6 +1601,21 @@ void main() {
 
   zoom(delta) {
     this.dist = Math.max(6, Math.min(58, this.dist * (1 + delta)));
+  }
+
+  // Camera ray through a screen point, for building and window picking.
+  ray(ndcX, ndcY) {
+    const rc = new THREE.Raycaster();
+    rc.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const o = rc.ray.origin, d = rc.ray.direction;
+    return { x0: o.x, y0: o.y, z0: o.z, dx: d.x, dy: d.y, dz: d.z };
+  }
+
+  // World point -> screen pixel, for the window test hook.
+  project(x, y, z) {
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    const r = this.canvas.getBoundingClientRect();
+    return [(v.x + 1) / 2 * r.width + r.left, (1 - v.y) / 2 * r.height + r.top, v.z];
   }
 
   groundPoint(ndcX, ndcY) {
