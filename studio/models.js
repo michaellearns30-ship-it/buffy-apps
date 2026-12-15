@@ -1,10 +1,20 @@
 // Player body models for Walk mode.
 // 1. buildPlaceholder(): a simple code-built grey mannequin. One skinned mesh,
-//    1.7 units tall, 1.56 wide with arms out (T-pose), feet at y = 0, facing +Z.
-// 2. loadGLB(url): a small GLB reader for Mike's mannequin: one skinned mesh,
+//    built 1.7 design units tall, 1.56 wide with arms out (T-pose), feet at
+//    y = 0, facing +Z. The Player scales it to PLAYER_HEIGHT.
+// 2. fitModelToHeight(): scales a loaded body to PLAYER_HEIGHT and puts its
+//    feet on the ground, whatever size the file uses.
+// 3. loadGLB(url): a small GLB reader for Mike's mannequin: one skinned mesh,
 //    skeleton and animation clips (Walking / Running). It returns null when the
 //    file is missing or cannot be read, so the studio keeps the grey body.
 import * as THREE from './vendor/three.module.js';
+
+// Studio scale: 1 unit = 2 m (same scale as scripts/beverly-map.mjs).
+// An adult 1.75 m tall is 0.875 units. Studio doors are 1.12 to 1.33 units
+// tall (2.2 to 2.7 m), so the person's head is always below the door top.
+export const PLAYER_HEIGHT = 0.875;
+// Height of the grey placeholder as built below, before scaling.
+export const PLACEHOLDER_HEIGHT = 1.7;
 
 // ---- code-built placeholder body -----------------------------------------
 // Bone order must match the skin index used for each box below.
@@ -74,8 +84,26 @@ export function buildPlaceholder() {
   mesh.bind(skeleton);
   return {
     group, mesh, material, bones: { hips, spine, head, armL, armR, legL, legR },
-    tris: out.idx.length / 3, height: 1.7,
+    tris: out.idx.length / 3, height: PLACEHOLDER_HEIGHT,
   };
+}
+
+// Scale a loaded body to targetHeight and move it so its lowest point sits on
+// y = 0 (feet on the ground), whatever scale or offset the file uses.
+export function fitModelToHeight(group, targetHeight = PLAYER_HEIGHT) {
+  group.updateMatrixWorld(true);
+  group.traverse((o) => {
+    if (o.isSkinnedMesh && o.skeleton) o.skeleton.update();
+  });
+  group.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(group, true);
+  if (box.isEmpty()) return { scale: 1, height: 0, sourceHeight: 0, minY: 0 };
+  const sourceHeight = box.max.y - box.min.y;
+  if (!(sourceHeight > 1e-5)) return { scale: 1, height: 0, sourceHeight: 0, minY: 0 };
+  const s = targetHeight / sourceHeight;
+  group.scale.multiplyScalar(s);
+  group.position.y -= box.min.y * s;
+  return { scale: s, height: sourceHeight * s, sourceHeight, minY: box.min.y };
 }
 
 // ---- small GLB reader (glTF 2.0 binary) ----------------------------------

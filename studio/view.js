@@ -369,8 +369,12 @@ export class View {
 
     // Walk mode: the camera follows a body from behind, over the shoulder.
     // follow is the body object (null when building); walkCam holds the view.
+    // Sizes are in studio units (1 unit = 2 m) for the 1.75 m player.
+    // el > 0 looks down (camera high), el < 0 looks up (camera low).
     this.follow = null;
-    this.walkCam = { yaw: Math.PI, el: 0.3, dist: 4.2, shoulder: 0.24 };
+    this.walkCam = { yaw: Math.PI, el: 0.26, dist: 2.6, shoulder: 0.2, eyeY: 0.6, minY: 0.32 };
+    this.walkElMin = -0.75;
+    this.walkElMax = 1.05;
     this.playerMeshes = [];
 
     this.setStyle('greywater');
@@ -1408,27 +1412,32 @@ void main() {
   // ---- camera ------------------------------------------------------------
   updateCamera() {
     if (this.follow) {
-      // behind and low, over the shoulder of the walking body
+      // behind and low, over the shoulder of the walking body.
+      // wc.el is the look angle: + looks down, - looks up.
       const wc = this.walkCam;
       const px = this.target.x, pz = this.target.z;
       const fx = Math.sin(wc.yaw), fz = Math.cos(wc.yaw);
       const rx = -fz, rz = fx;
-      const hor = wc.dist * Math.cos(wc.el);
+      // the camera body stays above the ground; the look angle can go further
+      // up so pushing the camera stick up really looks up at the sky and roofs
+      const elPos = Math.max(-0.22, Math.min(1.05, wc.el));
+      const hor = wc.dist * Math.cos(elPos);
       let cx = px - fx * hor + rx * wc.shoulder;
       let cz = pz - fz * hor + rz * wc.shoulder;
-      let cy = 1.52 + wc.dist * Math.sin(wc.el);
+      let cy = wc.eyeY + wc.dist * Math.sin(elPos);
       // never under the ground
-      if (cy < 0.35) cy = 0.35;
-      // never inside the body
+      if (cy < wc.minY) cy = wc.minY;
+      // never inside the body column
       const bx = cx - px, bz = cz - pz;
       const bd = Math.hypot(bx, bz);
-      if (cy < 1.9 && bd < 1.2) {
-        const k = 1.2 / Math.max(bd, 0.001);
+      if (cy < 1.2 && bd < 0.6) {
+        const k = 0.6 / Math.max(bd, 0.001);
         cx = px + bx * k;
         cz = pz + bz * k;
       }
       this.camera.position.set(cx, cy, cz);
-      this.camera.lookAt(px + rx * wc.shoulder + fx * 2.0, 1.15, pz + rz * wc.shoulder + fz * 2.0);
+      const ce = Math.cos(wc.el);
+      this.camera.lookAt(cx + fx * ce * 4, cy - Math.sin(wc.el) * 4, cz + fz * ce * 4);
     } else {
       const sp = Math.sin(this.phi), cp = Math.cos(this.phi);
       this.camera.position.set(
@@ -1449,10 +1458,22 @@ void main() {
     this.fill.target.updateMatrixWorld();
   }
 
-  // Drag on empty screen in Walk mode: turn the view around the body.
+  // Drag on empty screen in Walk mode: drag right looks right, drag up looks up.
+  // yaw grows counter-clockwise, so a right turn is yaw minus.
   walkLook(dx, dy) {
     this.walkCam.yaw -= dx * 0.0052;
-    this.walkCam.el = Math.max(-0.3, Math.min(1.05, this.walkCam.el + dy * 0.0042));
+    this.walkCam.el = Math.max(this.walkElMin, Math.min(this.walkElMax, this.walkCam.el + dy * 0.0042));
+  }
+
+  // Right camera stick in Walk mode. x > 0 = push right (view turns right),
+  // y > 0 = push up (view looks up). Never inverted.
+  walkStickLook(x, y, dt) {
+    const dz = (v) => (Math.abs(v) < 0.08 ? 0 : (v - Math.sign(v) * 0.08) / 0.92);
+    const cx = dz(x), cy = dz(y);
+    if (!cx && !cy) return;
+    const wc = this.walkCam;
+    wc.yaw -= cx * 2.4 * dt;
+    wc.el = Math.max(this.walkElMin, Math.min(this.walkElMax, wc.el - cy * 1.8 * dt));
   }
 
   orbit(dx, dy) {

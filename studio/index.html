@@ -100,8 +100,9 @@
 </div>
 
 <div id="walkUi" hidden>
-  <div id="stick" aria-label="Move"><i id="stickKnob"></i></div>
-  <button id="runBtn" aria-label="Hold to run">Run</button>
+  <div id="stick" aria-label="Move: push to walk, further to run, top spot to lock run"><i id="stickLock" aria-hidden="true"></i><i id="stickKnob"></i></div>
+  <div id="runLock" role="status" aria-live="polite" hidden>Run locked</div>
+  <div id="camStick" aria-label="Camera: push left/right to turn, up/down to look"><i id="camKnob"></i></div>
 </div>
 
 <div class="sheet" id="sheet" hidden>

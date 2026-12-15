@@ -456,8 +456,30 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 let savedCam = null;
 const WALK_KEYS = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
 const keys = new Set();
-let runHeld = false;
-const stickVec = { x: 0, y: 0 };
+const stickVec = { x: 0, y: 0 };    // left move stick, length 0..1 (how far it is pushed)
+const camVec = { x: 0, y: 0 };      // right camera stick, length 0..1 (y > 0 = up = look up)
+let runLocked = false;              // left stick run lock: keeps running after the thumb lifts
+const lockDir = { x: 0, y: 1 };     // stick direction kept while the run is locked
+let stickId = null, camId = null;
+
+function setRunLock(on) {
+  on = !!on && state.walking;
+  if (on === runLocked) return;
+  runLocked = on;
+  $('stick').classList.toggle('locked', on);
+  $('runLock').hidden = !on;
+}
+
+function resetWalkControls() {
+  keys.clear();
+  setRunLock(false);
+  lockDir.x = 0; lockDir.y = 1;
+  stickVec.x = 0; stickVec.y = 0;
+  camVec.x = 0; camVec.y = 0;
+  stickId = null; camId = null;
+  $('stickKnob').style.transform = 'translate(0px, 0px)';
+  $('camKnob').style.transform = 'translate(0px, 0px)';
+}
 
 function setWalk(on) {
   on = !!on;
@@ -467,12 +489,8 @@ function setWalk(on) {
   gesture = null;
   mouseOrbit = null;
   lookDrag = null;
-  keys.clear();
-  runHeld = false;
-  stickVec.x = 0; stickVec.y = 0;
-  $('stickKnob').style.transform = 'translate(0px, 0px)';
-  $('runBtn').classList.remove('on');
   state.walking = on;
+  resetWalkControls();
   document.body.classList.toggle('walking', on);
   $('walk').setAttribute('aria-pressed', String(on));
   $('walkUi').hidden = !on;
@@ -483,7 +501,7 @@ function setWalk(on) {
     const dir = view.theta + Math.PI; // the way the build camera looks
     player.place(px, pz, dir);
     view.walkCam.yaw = dir;
-    view.walkCam.el = 0.3;
+    view.walkCam.el = 0.26;
     view.follow = player;
     view.target.set(px, 0, pz);
   } else {
@@ -517,18 +535,42 @@ window.addEventListener('keyup', (e) => {
 });
 window.addEventListener('blur', () => keys.clear());
 
-// thumb stick: move in the way the camera looks
+// Left thumb stick: move in the way the camera looks.
+//   half push = walk, further out = run faster, smoothly
+//   push up to the lock spot at the top of the ring = run locks on
+//   pull the knob back toward the centre = the lock lets go
 const stickEl = $('stick'), knobEl = $('stickKnob');
-let stickId = null;
+const STICK = { max: 0.34, lockUp: 0.40, lockSide: 0.24, lockR: 0.43, release: 0.55 };
 function readStick(ev) {
   const r = stickEl.getBoundingClientRect();
-  let dx = ev.clientX - (r.left + r.width / 2);
+  const w = r.width;
+  let dx = ev.clientX - (r.left + w / 2);
   let dy = ev.clientY - (r.top + r.height / 2);
-  const max = r.width * 0.34;
-  const len = Math.hypot(dx, dy);
+  const max = w * STICK.max, lockR = w * STICK.lockR;
+  const len = Math.hypot(dx, dy) || 0.0001;
+  if (runLocked) {
+    if (len < max * STICK.release) {
+      // pulled back toward the centre: release the lock and go back to analog speed
+      setRunLock(false);
+    } else {
+      // keep steering at run speed
+      stickVec.x = dx / len; stickVec.y = -dy / len;
+      lockDir.x = stickVec.x; lockDir.y = stickVec.y;
+      const k = Math.min(lockR, len) / len;
+      knobEl.style.transform = `translate(${(dx * k).toFixed(1)}px, ${(dy * k).toFixed(1)}px)`;
+      return;
+    }
+  }
+  // lock spot: a little further up than the normal full push, at the top of the ring
+  if (dy <= -w * STICK.lockUp && Math.abs(dx) <= w * STICK.lockSide) {
+    setRunLock(true);
+    stickVec.x = dx / len; stickVec.y = -dy / len;
+    lockDir.x = stickVec.x; lockDir.y = stickVec.y;
+    knobEl.style.transform = `translate(0px, ${(-lockR).toFixed(1)}px)`;
+    return;
+  }
   if (len > max) { dx = dx / len * max; dy = dy / len * max; }
-  stickVec.x = dx / max;
-  stickVec.y = -dy / max;
+  stickVec.x = dx / max; stickVec.y = -dy / max;
   knobEl.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
 }
 stickEl.addEventListener('pointerdown', (e) => {
@@ -542,24 +584,47 @@ stickEl.addEventListener('pointermove', (e) => { if (e.pointerId !== stickId) re
 const stickUp = (e) => {
   if (e.pointerId !== stickId) return;
   stickId = null;
-  stickVec.x = 0; stickVec.y = 0;
-  knobEl.style.transform = 'translate(0px, 0px)';
+  if (runLocked) {
+    // locked: keep running the way the stick was pushed, knob shows the lock spot
+    stickVec.x = lockDir.x; stickVec.y = lockDir.y;
+    knobEl.style.transform = `translate(0px, ${(-stickEl.getBoundingClientRect().width * STICK.lockR).toFixed(1)}px)`;
+  } else {
+    stickVec.x = 0; stickVec.y = 0;
+    knobEl.style.transform = 'translate(0px, 0px)';
+  }
 };
 stickEl.addEventListener('pointerup', stickUp);
 stickEl.addEventListener('pointercancel', stickUp);
 
-// Run button: hold to run, release to walk
-const runEl = $('runBtn');
-runEl.addEventListener('pointerdown', (e) => {
+// Right thumb stick: left/right turns the view, up/down looks up/down.
+const camEl = $('camStick'), camKnob = $('camKnob');
+function readCam(ev) {
+  const r = camEl.getBoundingClientRect();
+  const w = r.width;
+  let dx = ev.clientX - (r.left + w / 2);
+  let dy = ev.clientY - (r.top + r.height / 2);
+  const max = w * 0.34;
+  const len = Math.hypot(dx, dy);
+  if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+  camVec.x = dx / max; camVec.y = -dy / max;
+  camKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+}
+camEl.addEventListener('pointerdown', (e) => {
+  if (!state.walking) return;
   e.preventDefault();
-  runHeld = true;
-  runEl.classList.add('on');
-  runEl.setPointerCapture?.(e.pointerId);
+  camId = e.pointerId;
+  camEl.setPointerCapture?.(e.pointerId);
+  readCam(e);
 });
-const runUp = () => { runHeld = false; runEl.classList.remove('on'); };
-runEl.addEventListener('pointerup', runUp);
-runEl.addEventListener('pointercancel', runUp);
-runEl.addEventListener('lostpointercapture', runUp);
+camEl.addEventListener('pointermove', (e) => { if (e.pointerId !== camId) return; readCam(e); });
+const camUp = (e) => {
+  if (e.pointerId !== camId) return;
+  camId = null;
+  camVec.x = 0; camVec.y = 0;
+  camKnob.style.transform = 'translate(0px, 0px)';
+};
+camEl.addEventListener('pointerup', camUp);
+camEl.addEventListener('pointercancel', camUp);
 
 // ---- world actions -------------------------------------------------------
 function afterWorldChange() {
@@ -780,13 +845,14 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (state.walking) {
-    let mx = 0, my = 0;
-    if (keys.has('r')) mx += 1;
-    if (keys.has('l')) mx -= 1;
-    if (keys.has('f')) my += 1;
-    if (keys.has('b')) my -= 1;
-    if (Math.hypot(stickVec.x, stickVec.y) > 0.12) { mx += stickVec.x; my += stickVec.y; }
-    player.update(dt, { x: mx, y: my }, view.walkCam.yaw, runHeld || keys.has('run'));
+    // right camera stick: push right turns right, push up looks up
+    view.walkStickLook(camVec.x, camVec.y, dt);
+    let kx = 0, ky = 0;
+    if (keys.has('r')) kx += 1;
+    if (keys.has('l')) kx -= 1;
+    if (keys.has('f')) ky += 1;
+    if (keys.has('b')) ky -= 1;
+    player.update(dt, { stick: stickVec, keys: { x: kx, y: ky } }, view.walkCam.yaw, { runLock: runLocked, keyRun: keys.has('run') });
     view.target.set(player.pos.x, 0, player.pos.z);
   }
   view.render(world, dt);
@@ -849,6 +915,9 @@ window.studio = {
     walking: state.walking, kind: player.kind, loaded: player.loaded, clips: player.clipNames,
     x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, speed: player.speed,
     running: player.running, phase: player.phase, visible: player.group.visible, tris: player.tris,
+    height: player.height, bodyScale: player.bodyScale, sourceHeight: player.sourceHeight, footOffset: player.footOffset,
+    runLocked, stick: { x: stickVec.x, y: stickVec.y }, camStick: { x: camVec.x, y: camVec.y }, el: view.walkCam.el,
+    weights: { ...player.weights }, clip: player.currentClip,
     meshes: player.meshes ? player.meshes.length : 0,
     cam: { x: view.camera.position.x, y: view.camera.position.y, z: view.camera.position.z, yaw: view.walkCam.yaw, el: view.walkCam.el },
     target: [view.target.x, view.target.z],
