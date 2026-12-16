@@ -1,0 +1,29 @@
+name: sync-studio-pass2
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-studio-pass2.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pass 2 studio files
+        run: |
+          set -e
+          base="https://ember-3d-dnb0ac.freebuff.site/studio"
+          mkdir -p studio/textures
+          for f in view.js shapes.js chicago.js windows.js art.js textures/bungalow.jpg; do
+            curl -fsSL "$base/$f?cb=ghpass2" -o "studio/$f"
+          done
+      - name: Commit and remove workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm .github/workflows/sync-studio-pass2.yml
+          git add studio/view.js studio/shapes.js studio/chicago.js studio/windows.js studio/art.js studio/textures/bungalow.jpg
+          git commit -m "studio: sync realistic pass 2 files"
+          git push
