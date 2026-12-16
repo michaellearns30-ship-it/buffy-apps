@@ -31,6 +31,22 @@ vec3 applyHaze(vec3 col, vec3 wp) {
   vec3 dir = dv * inversesqrt(d2);
   return mix(col, skyDome(dir.y), smoothstep(17.5, 60.0, sqrt(d2)));
 }`;
+const SUN_GLOW = `
+  float sd = max(dot(normalize(vSkyDir), uSunDir), 0.0);
+  float s2 = sd * sd;
+  float s4 = s2 * s2;
+  float s8 = s4 * s4;
+  float s16 = s8 * s8;
+  float s32 = s16 * s16;
+  float s64 = s32 * s32;
+  float s128 = s64 * s64;
+  float s256 = s128 * s128;
+  float s512 = s256 * s256;
+  float s1024 = s512 * s512;
+  c += vec3(1.0, 0.78, 0.50) * s8 * 0.23;
+  c += vec3(1.0, 0.86, 0.62) * s64 * 0.18;
+  c += vec3(1.0, 0.96, 0.86) * s1024 * 0.60;
+`;
 
 const GROUND_VERT = `
 attribute float aLight;
@@ -633,6 +649,8 @@ export class View {
     this.styleRing.frustumCulled = false;
     this.scene.add(this.styleRing);
 
+    this.sunDirU = { value: new THREE.Vector3(SUN_DIR.x, SUN_DIR.y, SUN_DIR.z) };
+    this.camPosU = { value: new THREE.Vector3() };
     // Realistic sky: one cheap dome with a horizon-to-zenith gradient. It is
     // hidden in every other style, so their flat sky stays exactly as it was.
     const skyGeo = new THREE.SphereGeometry(140, 16, 8);
@@ -642,9 +660,10 @@ export class View {
       uniforms: {
         uHorizon: this.skyLowU,
         uZenith: this.skyHighU,
+        uSunDir: this.sunDirU,
       },
       vertexShader: 'varying vec3 vSkyDir; void main() { vSkyDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform vec3 uHorizon; uniform vec3 uZenith; varying vec3 vSkyDir; void main() { float h = clamp(vSkyDir.y, 0.0, 1.0); vec3 c = mix(uHorizon, uZenith, smoothstep(0.0, 0.55, h)); gl_FragColor = vec4(c, 1.0); }',
+      fragmentShader: `uniform vec3 uHorizon; uniform vec3 uZenith; uniform vec3 uSunDir; varying vec3 vSkyDir; void main() { float h = clamp(vSkyDir.y, 0.0, 1.0); vec3 c = mix(uHorizon, uZenith, smoothstep(0.0, 0.55, h));${SUN_GLOW} gl_FragColor = vec4(c, 1.0); }`,
       side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
     });
     this.skyDome = new THREE.Mesh(skyGeo, skyMat);
@@ -659,8 +678,6 @@ export class View {
     this.tileViews = new Map();
     // how many tiles stay loaded around the camera: 1 means a 3 by 3 block
     this.loadRadius = 1;
-    this.sunDirU = { value: new THREE.Vector3(SUN_DIR.x, SUN_DIR.y, SUN_DIR.z) };
-    this.camPosU = { value: new THREE.Vector3() };
     this.initRealTextures();
     this.styleUniforms = this.makeStyleUniforms();
 
