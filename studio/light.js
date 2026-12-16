@@ -14,24 +14,90 @@
 // The studio scale is 1 unit = 2 m. One picture pixel covers one ground cell
 // (0.25 units = 0.5 m), so a whole tile (64 units = 128 m) fits in 256 x 256.
 import { ERA_BY_ID } from './art.js';
-import { buildingSize } from './shapes.js';
+import { buildingSize, TREE_SIZE, realTreeSize } from './shapes.js';
 import { N, WORLD, CELL, HALF } from './world.js';
 
 export const BAKE_SIZE = 256;
 export const BAKE_VERSION = 1;
+// Ground mesh grid per tile for baked corner light. 48 x 48 quads = 4,608
+// triangles per tile, 1.33 units between corners.
+export const GROUND_SEG = 48;
 
-// Sun direction from the studio's own sun light: the sun sits at
-// (-12, 24, +10) from the view target, so a shadow moves east (+x) and north
-// (-z) on the ground by this much for every unit of height.
-export const SUN = { x: 12 / 24, z: -10 / 24 };
+// One sun for the studio: late afternoon, low, from the west-southwest.
+// SUN_DIR points from the ground toward the sun. x = east, y = up, z = south.
+// Change these three numbers to move the sun; the bake and the Realistic
+// light both read this one place.
+const SUN_RAW = { x: -0.844, y: 0.407, z: 0.350 };
+const SUN_LEN = Math.hypot(SUN_RAW.x, SUN_RAW.y, SUN_RAW.z);
+export const SUN_DIR = { x: SUN_RAW.x / SUN_LEN, y: SUN_RAW.y / SUN_LEN, z: SUN_RAW.z / SUN_LEN };
+// Ground shadow offset per unit of height: shadow moves east (+x) and north
+// (-z) on the ground.
+export const SUN = { x: -SUN_DIR.x / SUN_DIR.y, z: -SUN_DIR.z / SUN_DIR.y };
+
+// Baked corner light is stored as 15 levels from 0.35 to 1.0. Level 0 means
+// "no bake", so an old save keeps its old painted bands and neutral light.
+export const LIGHT_MIN = 0.35;
+export const LIGHT_MAX = 1.0;
+export const LIGHT_LEVELS = 15;
 
 // How far a light picture reaches for objects outside the tile (world units).
-const REACH = 8;
+const REACH = 16;
+const TREE_REACH = 10;
 // Soft edge of the shadows in world units (one pixel = 0.25 units).
 const SHADOW_SOFT = 0.9;
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
+
+export function quantizeLight(v) {
+  const t = clamp01((v - LIGHT_MIN) / (LIGHT_MAX - LIGHT_MIN));
+  return 1 + Math.round(t * (LIGHT_LEVELS - 1));
+}
+export function dequantizeLight(q) {
+  return LIGHT_MIN + ((q - 1) / (LIGHT_LEVELS - 1)) * (LIGHT_MAX - LIGHT_MIN);
+}
+
+function bytesToB64(bytes) {
+  let s = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(s);
+}
+function b64ToBytes(str) {
+  const s = atob(str);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+// Compact save form: one byte holds a 4-bit light level (1..15) and a 4-bit
+// run length (1..15). Long runs are split into more bytes.
+export function encodeLightRLE(q) {
+  const out = [];
+  let i = 0;
+  while (i < q.length) {
+    const v = q[i] & 15;
+    let n = 1;
+    while (i + n < q.length && (q[i + n] & 15) === v && n < 15) n++;
+    out.push((v << 4) | (n - 1));
+    i += n;
+  }
+  return bytesToB64(new Uint8Array(out));
+}
+export function decodeLightRLE(str, len) {
+  if (!str) return null;
+  let bytes;
+  try { bytes = b64ToBytes(str); } catch (e) { return null; }
+  const q = new Uint8Array(len);
+  let p = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    const v = bytes[i] >> 4, n = (bytes[i] & 15) + 1;
+    for (let k = 0; k < n && p < len; k++) q[p++] = v;
+  }
+  return p === len ? q : null;
+}
 
 // Height added by the roof above the top floor, per roof shape.
 function roofRise(era) {
@@ -93,11 +159,11 @@ function signedDist(poly, px, pz) {
 // ---- bake sources ----------------------------------------------------------
 // Everything near one tile that can throw shadow or warm light, taken from the
 // tiles already in memory (no new tiles are made for a bake).
-export function bakeSources(world, tile, tiles) {
+export function bakeSources(world, tile, tiles, realistic = false) {
   const list = tiles || [...world.tiles.values()];
   const x0 = tile.ox - HALF, z0 = tile.oz - HALF;
   const x1 = x0 + WORLD, z1 = z0 + WORLD;
-  const out = { builds: [], walls: [], lamps: [] };
+  const out = { builds: [], walls: [], lamps: [], trees: [] };
   const near = (x, z, reach) => x > x0 - reach && x < x1 + reach && z > z0 - reach && z < z1 + reach;
   for (const t of list) {
     for (const it of t.items) {
@@ -110,6 +176,15 @@ export function bakeSources(world, tile, tiles) {
           w: size.w, d: size.d, h: size.h + roofRise(era),
           doorW: Math.min(0.95, size.w * 0.3),
         });
+      } else if (it.kind === 'tree') {
+        if (near(it.x, it.z, TREE_REACH)) {
+          const t = { x: it.x, z: it.z, form: it.form || 'pine', scale: it.scale || 1 };
+          if (realistic) {
+            const size = realTreeSize(t.form, t.scale);
+            t.rw = size.w; t.rh = size.h;
+          }
+          out.trees.push(t);
+        }
       } else if (it.kind === 'lamp') {
         if (near(it.x, it.z, 4)) out.lamps.push({ x: it.x, z: it.z });
       }
@@ -226,19 +301,19 @@ function warmPool(cx, cz, radius, strength, WM, x0, z0) {
 
 // ---- bake one tile ---------------------------------------------------------
 // Returns a 256 x 256 x 4 array (R shadow, G warm, B 0, A 255).
-export function bakeTilePixels(tile, src) {
+export function bakeTilePixels(tile, src, opts = {}) {
   const S = BAKE_SIZE;
   const SH = new Float32Array(S * S);
   const WM = new Float32Array(S * S);
+  const warmOn = opts.warm !== false;
   const x0 = tile.ox - HALF, z0 = tile.oz - HALF;
-  const margin = 2.5; // sources this close to the tile can reach into it
-  const inRange = (x, z) => x > x0 - margin && x < x0 + WORLD + margin && z > z0 - margin && z < z0 + WORLD + margin;
+  const inRange = (x, z, m) => x > x0 - m && x < x0 + WORLD + m && z > z0 - m && z < z0 + WORLD + m;
 
   // Houses: shadow (hull of the footprint and the footprint shifted by the sun
   // over the full height), a soft band under the eaves, a soft patch under the
   // porch or awning in front of the door, and a warm porch light at the door.
   for (const b of src.builds) {
-    if (!inRange(b.x, b.z)) continue;
+    if (!inRange(b.x, b.z, REACH)) continue;
     const foot = rotRect(b.x, b.z, b.rot, b.w / 2, b.d / 2);
     const shifted = foot.map(([px, pz]) => [px + SUN.x * b.h, pz + SUN.z * b.h]);
     shadowPoly(convexHull(foot.concat(shifted)), 0.84, SHADOW_SOFT, SH, x0, z0);
@@ -249,13 +324,15 @@ export function bakeTilePixels(tile, src) {
     const porch = rotRect(b.x + pc * sn, b.z + pc * cs, b.rot, Math.min(b.w * 0.5, 1.7), 0.62);
     shadowPoly(porch, 0.42, 0.55, SH, x0, z0);
     // warm porch light at the door
-    const dl = b.d / 2 + 0.3;
-    warmPool(b.x + dl * sn, b.z + dl * cs, 2.0, 0.6, WM, x0, z0);
+    if (warmOn) {
+      const dl = b.d / 2 + 0.3;
+      warmPool(b.x + dl * sn, b.z + dl * cs, 2.0, 0.6, WM, x0, z0);
+    }
   }
 
   // Walls and fences: a strip shadow from each cell, offset by the sun.
   for (const w of src.walls) {
-    if (!inRange(w.x, w.z)) continue;
+    if (!inRange(w.x, w.z, 4)) continue;
     const h = w.kind === 'wall' ? 1.0 : 0.62;
     const hx = w.axis === 0 ? 0.14 : 0.17;
     const hz = w.axis === 0 ? 0.17 : 0.14;
@@ -264,10 +341,29 @@ export function bakeTilePixels(tile, src) {
     shadowPoly(convexHull(foot.concat(shifted)), w.kind === 'wall' ? 0.6 : 0.45, 0.45, SH, x0, z0);
   }
 
+  // Trees: a soft crown shadow, a capsule from the crown base to the crown
+  // shifted by the sun over the tree height.
+  for (const t of src.trees || []) {
+    if (!inRange(t.x, t.z, TREE_REACH)) continue;
+    const size = TREE_SIZE[t.form] || TREE_SIZE.round;
+    const isReal = t.rw !== undefined;
+    const h = (isReal ? t.rh * 0.86 : size.h * t.scale);
+    const r = isReal ? t.rw * 0.46 : size.w * 0.42 * t.scale;
+    const foot = [];
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      foot.push([t.x + Math.cos(a) * r, t.z + Math.sin(a) * r]);
+    }
+    const shifted = foot.map(([px, pz]) => [px + SUN.x * h, pz + SUN.z * h]);
+    shadowPoly(convexHull(foot.concat(shifted)), 0.55, SHADOW_SOFT, SH, x0, z0);
+  }
+
   // Lamps: a warm pool on the ground around each post.
-  for (const l of src.lamps) {
-    if (!inRange(l.x, l.z)) continue;
-    warmPool(l.x, l.z, 2.8, 0.92, WM, x0, z0);
+  if (warmOn) {
+    for (const l of src.lamps) {
+      if (!inRange(l.x, l.z, 4)) continue;
+      warmPool(l.x, l.z, 2.8, 0.92, WM, x0, z0);
+    }
   }
 
   const out = new Uint8Array(S * S * 4);
@@ -278,6 +374,24 @@ export function bakeTilePixels(tile, src) {
     out[k + 3] = 255;
   }
   return out;
+}
+
+// Bilinear sample of the shadow channel (R) at a world point. Used to bake the
+// ground corner light from the same one-pass shadow picture.
+export function shadowAt(pixels, tile, x, z) {
+  const S = BAKE_SIZE;
+  const x0 = tile.ox - HALF, z0 = tile.oz - HALF;
+  const step = WORLD / S;
+  const fx = (x - x0) / step - 0.5;
+  const fz = (z - z0) / step - 0.5;
+  const ix = Math.floor(fx), iz = Math.floor(fz);
+  const tx = fx - ix, tz = fz - iz;
+  const get = (jx, jz) => {
+    if (jx < 0 || jz < 0 || jx >= S || jz >= S) return 0;
+    return pixels[(jz * S + jx) * 4] / 255;
+  };
+  const a = get(ix, iz), b = get(ix + 1, iz), c = get(ix, iz + 1), d = get(ix + 1, iz + 1);
+  return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
 }
 
 // ---- save as a small compressed image -------------------------------------
