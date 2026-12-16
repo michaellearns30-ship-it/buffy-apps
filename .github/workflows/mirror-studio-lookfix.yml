@@ -1,0 +1,28 @@
+name: mirror-studio-lookfix
+on:
+  push:
+    paths:
+      - '.github/workflows/mirror-studio-lookfix.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch studio files from live
+        run: |
+          set -e
+          for f in art.js chicago.js view.js; do
+            curl -fsSL "https://ember-3d-dnb0ac.freebuff.site/studio/$f?v=lookfix20261216" -o "studio/$f"
+          done
+          grep -q "LEGO_BRICK_COLORS" studio/art.js
+          grep -q "animePatch" studio/view.js
+          grep -q "realistic" studio/chicago.js
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add studio/art.js studio/chicago.js studio/view.js
+          git diff --cached --quiet || (git commit -m "Update studio style fixes from live build" && git push)
