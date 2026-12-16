@@ -1,0 +1,153 @@
+ lm.solid.geometry.setIndex(new THREE.BufferAttribute(arr, 1));
++    }
++  }
++
++  // Realistic near/far tree switch with a short overlap. A tree keeps the far
++  // card while its real mesh appears under the opaque card; the card then
++  // fades over TREE_FADE_DIST of camera travel. Walking away fades the card in
++  // over the real tree first, and only then drops the real mesh.
++  updateTreeLod() {
++    const cp = this.camera.position;
++    const nearReal = this.nearTrees || Math.max(15, this.dist * 0.95);
++    const camStep = this.fadeCam ? Math.hypot(cp.x - this.fadeCam.x, cp.z - this.fadeCam.z) : 0;
++    if (!this.fadeCam) this.fadeCam = new THREE.Vector3();
++    this.fadeCam.copy(cp);
++    const dm = camStep / TREE_FADE_DIST;
++    const seen = new Set();
++    let lodChanged = false;
++    for (const tv of this.tileViews.values()) {
++      const lms = tv.lodMeshes;
++      if (!lms || !lms.length) continue;
++      let idxDirty = false;
++      for (const lm of lms) {
++        for (const c of lm.caps) {
++          const st = c.state;
++          if (seen.has(st)) continue;
++          seen.add(st);
++          const it = c.ref;
++          const inNear = Math.hypot(it.x - cp.x, it.z - cp.z) <= nearReal;
++          if (st.mix !== st.target && dm > 0) {
++            st.mix = st.target > st.mix ? Math.min(st.target, st.mix + dm) : Math.max(st.target, st.mix - dm);
++          }
++          if (!st.builtReal && inNear) {
++            st.builtReal = true; st.mix = 1; st.target = 0;
++            idxDirty = true; lodChanged = true;
++          } else if (st.builtReal) {
++            if (inNear) st.target = 0;
++            else {
++              st.target = 1;
++              if (st.mix >= 0.999) { st.builtReal = false; idxDirty = true; lodChanged = true; }
++            }
++          } else st.target = 1;
++        }
++      }
++      if (idxDirty) this.rebuildTileLodIndex(tv);
++    }
++    if (lodChanged) this.leafDirty = true;
++  }
++
++  updateFarCards() {
++    const lod = this.farLod;
++    if (!this.style.realistic || !lod || !this.farMesh) return;
++    const zero = new THREE.Vector3(0, 0, 0);
++    const m4 = new THREE.Matrix4();
++    let attrs = false;
++    for (const e of lod) {
++      const mix = e.state.mix;
++      const hidden = mix <= 0.01;
++      const wasHidden = e.lastMix <= 0.01;
++      if (!wasHidden && hidden) {
++        m4.compose(e.pos, e.quat, zero);
++        this.farMesh.setMatrixAt(e.i, m4);
++        this.farFade[e.i] = 0;
++        e.lastMix = mix; attrs = true;
++      } else if (hidden) {
++        if (mix !== e.lastMix) { this.farFade[e.i] = 0; e.lastMix = mix; attrs = true; }
++      } else if (wasHidden || Math.abs(mix - e.lastMix) > 0.001) {
++        if (wasHidden) {
++          m4.compose(e.pos, e.quat, e.scale);
++          this.farMesh.setMatrixAt(e.i, m4);
++        }
++        this.farFade[e.i] = mix;
++        e.lastMix = mix; attrs = true;
++      }
++    }
++    if (attrs) {
++      this.farMesh.instanceMatrix.needsUpdate = true;
++      const fa = this.farMesh.geometry.attributes.aFade;
++      if (fa) fa.needsUpdate = true;
++    }
++  }
++
++  // Cut-out leaf cards for near Realistic trees: a small alpha-cut leaf clump
++  // built from the leaf tile. They sit on the crown outline and add no vertices
++  // to the tile mesh, so baked light and old saves keep the same vertex count.
++  leafCardTexture() {
++    if (this.leafCardTex) return this.leafCardTex;
++    const S = 128;
++    const mask = document.createElement('canvas'); mask.width = mask.height = S;
++    const m = mask.getContext('2d');
++    m.fillStyle = '#fff';
++    const leaf = (x, y, len, wid, ang) => {
++      m.save(); m.translate(x, y); m.rotate(ang);
++      m.beginPath(); m.moveTo(len * 0.5, 0);
++      m.quadraticCurveTo(len * 0.1, wid, -len * 0.5, 0);
++      m.quadraticCurveTo(len * 0.1, -wid, len * 0.5, 0);
++      m.fill(); m.restore();
++    };
++    for (let i = 0; i < 30; i++) {
++      const ang = i * 2.39996;
++      const r = (i % 5) * 7.2 + 7;
++      leaf(64 + Math.cos(ang) * r * 0.9, 64 + Math.sin(ang) * r * 0.9, 21 + (i % 3) * 6, 5.5 + (i % 2) * 2, ang + 0.8);
++    }
++    for (let i = 0; i < 8; i++) leaf(64 + Math.cos(i * 1.7) * 8, 64 + Math.sin(i * 1.7) * 8, 24, 7, i * 0.9);
++    const src = document.createElement('canvas'); src.width = src.height = S;
++    const sc = src.getContext('2d');
++    const img = this.realTexU && this.realTexU.uTexLeaf && this.realTexU.uTexLeaf.value && this.realTexU.uTexLeaf.value.image;
++    if (img && img.width > 32) sc.drawImage(img, 0, 0, S, S);
++    else {
++      const gr = sc.createLinearGradient(0, 0, S, S);
++      gr.addColorStop(0, '#6b9a55'); gr.addColorStop(1, '#3d6438');
++      sc.fillStyle = gr; sc.fillRect(0, 0, S, S);
++    }
++    const sp = sc.getImageData(0, 0, S, S).data;
++    const md = m.getImageData(0, 0, S, S).data;
++    const out = document.createElement('canvas'); out.width = out.height = S;
++    const oc = out.getContext('2d'); const od = oc.createImageData(S, S);
++    for (let i = 0; i < S * S; i++) {
++      const g = sp[i * 4 + 1];
++      const f = Math.min(1.16, 0.52 + (g / 255) * 1.20) / 1.16;
++      const v = Math.max(0, Math.min(255, Math.round(f * 255)));
++      od.data[i * 4] = v; od.data[i * 4 + 1] = v; od.data[i * 4 + 2] = v;
++      od.data[i * 4 + 3] = md[i * 4 + 3];
++    }
++    oc.putImageData(od, 0, 0);
++    const tex = new THREE.CanvasTexture(out);
++    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
++    tex.minFilter = THREE.LinearMipmapLinearFilter;
++    tex.magFilter = THREE.LinearFilter;
++    tex.generateMipmaps = true;
++    this.leafCardTex = tex;
++    return tex;
++  }
++
++  buildLeafCards() {
++    if (!this.leafMesh) {
++      const mat = new THREE.MeshLambertMaterial({ map: this.leafCardTexture(), alphaTest: 0.4, side: THREE.DoubleSide });
++      const wind = this.windUniform;
++      mat.onBeforeCompile = (shader) => {
++        shader.uniforms.uWind = wind;
++        shader.vertexShader = 'uniform float uWind;\n' + shader.vertexShader.replace(
++          '#include <begin_vertex>',
++          `#include <begin_vertex>
++#ifdef USE_INSTANCING
++  vec3 iw = instanceMatrix[3].xyz;
++  float ph = iw.x * 0.45 + iw.z * 0.32;
++  transformed.x += sin(uWind * 1.35 + ph) * 0.055;
++  transformed.z += cos(uWind * 1.05 + ph * 1.3) * 0.035;
++#endif`,
++        );
++      };
++      mat.customProgramCacheKey = () => 'realLeafCutout';
++      this.leafMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, 240);
++      this.leafMesh.instanceMatrix.setUsag
