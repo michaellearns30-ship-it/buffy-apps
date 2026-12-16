@@ -9,7 +9,7 @@ import { ERA_BY_ID } from './art.js';
 // wider than the drawn crown, so a leaf clump never touches a wall.
 export const TREE_CLEAR = { round: 1.28, wide: 1.58, pine: 1.12, shrub: 0.82 };
 export const TREE_GAP = 0.12;        // air between two crowns
-export const BUILD_MARGIN = 0.55;    // air between a crown and a wall or eave
+export const BUILD_MARGIN = 0.70;    // air between a crown and a wall or eave
 export const TREE_PROP_GAP = 0.2;    // air between a crown and a fence or prop
 
 // Radius of the solid part of a small prop, at scale 1.
