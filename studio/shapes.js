@@ -89,14 +89,33 @@ export class Mesh {
       const h = Math.sin((this.quadCount + 1) * 12.9898) * 43758.5453;
       f *= 1 + ((h - Math.floor(h)) - 0.5) * 2 * this.faceJitter;
     }
+    // Realistic bungalow facade: the front face carries surface 5, with V in
+    // the fraction of aReal (5.0..5.9) and U in sway (walls never sway). No
+    // extra buffer attribute, so the phone keeps its small vertex layout.
+    const isFacade = this.realistic && this.realSurf === 5;
+    let fMinX = 0, fMaxX = 1, fMinY = 0, fMaxY = 1;
+    if (isFacade) {
+      const xs = [a[0], b[0], c[0], d[0]], ys = [a[1], b[1], c[1], d[1]];
+      fMinX = Math.min(...xs); fMaxX = Math.max(...xs);
+      fMinY = Math.min(...ys); fMaxY = Math.max(...ys);
+    }
     const base = this.pos.length / 3;
     const sw = this.swing, swY = this.swingY;
-    for (const P of [A, B, C, D]) {
+    for (let vi = 0; vi < 4; vi++) {
+      const P = [A, B, C, D][vi];
+      const L = [a, b, c, d][vi];
       this.pos.push(P[0], P[1], P[2]);
       this.nor.push(nx, ny, nz);
       this.col.push(rgb[0] * f, rgb[1] * f, rgb[2] * f);
-      this.sway.push(sw ? Math.max(0, P[1] - swY) * sw : 0);
-      if (this.realistic) this.realMats.push(this.realSurf);
+      if (isFacade) {
+        const fu = fMaxX > fMinX ? (L[0] - fMinX) / (fMaxX - fMinX) : 0;
+        const fv = fMaxY > fMinY ? (L[1] - fMinY) / (fMaxY - fMinY) : 0;
+        this.sway.push(fu);
+        this.realMats.push(5 + fv * 0.9);
+      } else {
+        this.sway.push(sw ? Math.max(0, P[1] - swY) * sw : 0);
+        if (this.realistic) this.realMats.push(this.realSurf);
+      }
     }
     if (this.paper) {
       // per vertex: distance along the piece, and the size of the piece
@@ -317,7 +336,7 @@ export class Mesh {
     return this;
   }
 
-  box(cx, cy, cz, sx, sy, sz, hex, yaw) {
+  box(cx, cy, cz, sx, sy, sz, hex, yaw, frontSurf) {
     if (this.minThick) {
       // low-poly: a piece thinner than the minimum is grown to it, so nothing
       // folds flat and every side face still shows
@@ -331,7 +350,10 @@ export class Mesh {
     const p000 = P(-hx, -hy, -hz), p100 = P(hx, -hy, -hz), p110 = P(hx, hy, -hz), p010 = P(-hx, hy, -hz);
     const p001 = P(-hx, -hy, hz), p101 = P(hx, -hy, hz), p111 = P(hx, hy, hz), p011 = P(-hx, hy, hz);
     const ctr = [cx, cy, cz];
+    const prevSurf = this.realSurf;
+    if (frontSurf !== undefined) this.realSurf = frontSurf;
     this.quad(p001, p101, p111, p011, hex, ctr); // front +z
+    this.realSurf = prevSurf;
     this.quad(p100, p000, p010, p110, hex, ctr); // back
     this.quad(p101, p100, p110, p111, hex, ctr); // right
     this.quad(p000, p001, p011, p010, hex, ctr); // left

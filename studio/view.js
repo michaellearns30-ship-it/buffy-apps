@@ -74,7 +74,11 @@ void main() {
   if (uStyle == 2) blk = 4.0;
   float texel = blk / uN;
   vec2 q = (floor(uv * uN / blk) + 0.5) * texel;
-  float id = idAt(q);
+  // The red channel is the cell id; the green channel is the lane-line mask
+  // (0 none, 1..6 centre/edge lines). One read gives both.
+  vec2 idg = texture2D(uIds, q).rg;
+  float id = floor(idg.r * 255.0 + 0.5);
+  float rl = idg.g * 255.0;
   // a cell with no ground yet is grass, so tiles join edge to edge with no gap
   if (id < 0.5) id = 1.0;
 
@@ -213,6 +217,45 @@ void main() {
     if (id > 4.5 && id < 5.5) {
       float w = sin((uv.x + uv.y) * 22.0 + uTime * 0.6) * 0.5 + 0.5;
       base *= 0.95 + w * 0.07;
+    }
+    // kerb strip on road cells that touch a sidewalk, and a dashed pale centre
+    // line on wide roads only. The lane mask is a tiny per-tile texture built
+    // once on the CPU; nothing extra is drawn in the frame.
+    if (id > 1.5 && id < 2.5) {
+      vec2 cf = fract(uv * uN);
+      float kerb = 0.0, seam = 0.0;
+      if (idL > 2.5 && idL < 3.5) {
+        kerb = max(kerb, 1.0 - smoothstep(0.18, 0.28, cf.x));
+        seam = max(seam, smoothstep(0.26, 0.31, cf.x) * (1.0 - smoothstep(0.31, 0.36, cf.x)));
+      }
+      if (idR > 2.5 && idR < 3.5) {
+        kerb = max(kerb, smoothstep(0.72, 0.82, cf.x));
+        seam = max(seam, smoothstep(0.64, 0.69, cf.x) * (1.0 - smoothstep(0.69, 0.74, cf.x)));
+      }
+      if (idD > 2.5 && idD < 3.5) {
+        kerb = max(kerb, 1.0 - smoothstep(0.18, 0.28, cf.y));
+        seam = max(seam, smoothstep(0.26, 0.31, cf.y) * (1.0 - smoothstep(0.31, 0.36, cf.y)));
+      }
+      if (idU > 2.5 && idU < 3.5) {
+        kerb = max(kerb, smoothstep(0.72, 0.82, cf.y));
+        seam = max(seam, smoothstep(0.64, 0.69, cf.y) * (1.0 - smoothstep(0.69, 0.74, cf.y)));
+      }
+      if (kerb > 0.0) {
+        base = mix(base, vec3(0.64, 0.64, 0.61), kerb * 0.9);
+        base *= 1.0 - seam * 0.22;
+      }
+      if (rl > 0.5) {
+        float d = 1.0, along = 0.0;
+        if (rl < 1.5) { d = abs(cf.x - 0.5); along = vGPos.y; }
+        else if (rl < 2.5) { d = cf.x; along = vGPos.y; }
+        else if (rl < 3.5) { d = 1.0 - cf.x; along = vGPos.y; }
+        else if (rl < 4.5) { d = abs(cf.y - 0.5); along = vGPos.x; }
+        else if (rl < 5.5) { d = cf.y; along = vGPos.x; }
+        else { d = 1.0 - cf.y; along = vGPos.x; }
+        float dash = step(0.5, fract(along * 0.55));
+        float line = (1.0 - smoothstep(0.10, 0.18, d)) * dash;
+        base = mix(base, vec3(0.86, 0.84, 0.74), line * 0.85);
+      }
     }
     // flat soft shadow patch under house edges and trees: one small read
     float sh = uShadeOn > 0.001 ? texture2D(uShade, uv).r * uShadeOn : 0.0;
@@ -585,11 +628,13 @@ export class View {
       uTexBrick: { value: blank }, uTexGreystone: { value: blank },
       uTexAsphalt: { value: blank }, uTexSidewalk: { value: blank },
       uTexGrass: { value: blank }, uTexShingles: { value: blank },
+      uTexBungalow: { value: blank },
       uTexOn: { value: 0 },
     };
     const files = {
       uTexBrick: 'brick', uTexGreystone: 'greystone', uTexAsphalt: 'asphalt',
       uTexSidewalk: 'sidewalk', uTexGrass: 'grass', uTexShingles: 'shingles',
+      uTexBungalow: 'bungalow',
     };
     const loader = new THREE.TextureLoader();
     const maxAniso = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
@@ -993,12 +1038,14 @@ varying vec3 vWN;
       shader.uniforms.uTexBrick = rt.uTexBrick;
       shader.uniforms.uTexGreystone = rt.uTexGreystone;
       shader.uniforms.uTexShingles = rt.uTexShingles;
+      shader.uniforms.uTexBungalow = rt.uTexBungalow;
       shader.uniforms.uTexOn = rt.uTexOn;
-      shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nattribute float aReal;\nvarying float vReal;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n' + shader.vertexShader.replace(
+      shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nattribute float aReal;\nvarying float vReal;\nvarying float vSway;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n' + shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
   vReal = aReal;
-  if (sway > 0.0) {
+  vSway = sway;
+  if (sway > 0.0 && aReal < 0.5) {
     float ph = position.x * 0.45 + position.z * 0.32;
     transformed.x += sin(uWind * 1.35 + ph) * sway;
     transformed.z += cos(uWind * 1.05 + ph * 1.3) * sway * 0.6;
@@ -1006,25 +1053,36 @@ varying vec3 vWN;
   vWN = normalize(mat3(modelMatrix) * normal);
   vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
       );
-      shader.fragmentShader = `varying vec3 vWPos;\nvarying vec3 vWN;\nvarying float vReal;
+      shader.fragmentShader = `varying vec3 vWPos;\nvarying vec3 vWN;\nvarying float vReal;\nvarying float vSway;
 uniform sampler2D uTexBrick;
 uniform sampler2D uTexGreystone;
 uniform sampler2D uTexShingles;
+uniform sampler2D uTexBungalow;
 uniform float uTexOn;
 ` + shader.fragmentShader.replace(
         '#include <fog_fragment>',
         `vec3 rN = normalize(vWN);
   vec3 rBase = gl_FragColor.rgb;
   float ra = abs(rN.y);
-  float surf = vReal;
+  float surf = floor(vReal + 0.05);
   bool brickWall = surf > 0.5 && surf < 1.5;
   bool stoneWall = surf > 1.5 && surf < 2.5;
   bool shingleRoof = surf > 2.5 && surf < 3.5;
+  bool facade = surf > 4.5 && surf < 5.5;
+  bool glass = surf > 6.5 && surf < 7.5;
+  bool brickSmall = surf > 7.5 && surf < 8.5;
   if (uTexOn > 0.5) {
-    if (brickWall || stoneWall) {
+    if (facade) {
+      // photo facade: U in vSway, V in the fraction of vReal (5.0..5.9);
+      // keep the scene light factor so shadows and sun still land on it
+      vec2 fuv = vec2(vSway, fract(vReal + 0.05) / 0.9);
+      vec3 ph = texture2D(uTexBungalow, fuv).rgb;
+      float light = clamp(dot(rBase, vec3(0.299, 0.587, 0.114)) / dot(vec3(0.604, 0.310, 0.212), vec3(0.299, 0.587, 0.114)), 0.35, 1.6);
+      gl_FragColor.rgb = ph * light;
+    } else if (brickWall || stoneWall || brickSmall) {
       vec2 wallUV = vec2(abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x, vWPos.y);
-      if (brickWall) {
-        vec3 ph = texture2D(uTexBrick, wallUV / 1.55).rgb;
+      if (brickWall || brickSmall) {
+        vec3 ph = texture2D(uTexBrick, wallUV / (brickSmall ? 0.78 : 1.55)).rgb;
         gl_FragColor.rgb *= clamp(ph / vec3(0.667, 0.520, 0.426), 0.45, 1.75);
       } else {
         vec3 ph = texture2D(uTexGreystone, wallUV / 1.85).rgb;
@@ -1035,9 +1093,9 @@ uniform float uTexOn;
       vec3 ph = texture2D(uTexShingles, rf / 1.25).rgb;
       gl_FragColor.rgb *= clamp(ph / vec3(0.427, 0.407, 0.368), 0.45, 1.65);
     }
-  } else if (brickWall || stoneWall || shingleRoof) {
+  } else if (brickWall || stoneWall || shingleRoof || facade || brickSmall) {
     // fallback before the photos load: painted courses and shingle tabs
-    if (brickWall || stoneWall) {
+    if (brickWall || stoneWall || facade || brickSmall) {
       float rLum = dot(rBase, vec3(0.299, 0.587, 0.114));
       if (rLum > 0.18) {
         vec2 bp = vec2(abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x, vWPos.y);
@@ -1060,8 +1118,17 @@ uniform float uTexOn;
       gl_FragColor.rgb *= (0.90 + sh * 0.16) * (1.0 - max(edge * 0.28, cut * 0.18));
     }
   }
+  // cheap fake glass shine: one soft diagonal band and a gentle top lift.
+  // No reflection pass and no extra quad.
+  if (glass && ra < 0.5) {
+    float gu = abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x;
+    float gd = fract((gu + vWPos.y * 0.65) * 0.8);
+    float band = smoothstep(0.0, 0.08, gd) * (1.0 - smoothstep(0.08, 0.22, gd));
+    float lift = clamp((vWPos.y - 0.15) * 0.7, 0.0, 1.0);
+    gl_FragColor.rgb += vec3(0.13, 0.16, 0.18) * band * 0.65 + vec3(0.03, 0.04, 0.05) * lift;
+  }
   // damp and dirt strip at the foot of every upright wall, plinth and post
-  if (ra < 0.24) {
+  if (ra < 0.24 && !glass) {
     float damp = clamp(1.0 - vWPos.y / 0.42, 0.0, 1.0);
     damp = damp * damp * (0.78 + 0.22 * sin(vWPos.x * 5.3 + vWPos.z * 4.1));
     gl_FragColor.rgb *= 1.0 - damp * 0.40;
@@ -1416,8 +1483,9 @@ uniform float uTexOn;
       t.needsUpdate = true;
       return t;
     };
-    tv.idData = new Uint8Array(N * N);
-    tv.idTex = tex(tv.idData, THREE.NearestFilter);
+    // id in red, lane-line mask in green: one texture read in the ground shader
+    tv.idData = new Uint8Array(N * N * 2);
+    tv.idTex = tex(tv.idData, THREE.NearestFilter, THREE.RGFormat);
     tv.seasonIdData = new Uint8Array(N * N);
     tv.seasonIdTex = tex(tv.seasonIdData, THREE.NearestFilter);
     tv.seasonAmtData = new Uint8Array(N * N);
@@ -1525,7 +1593,8 @@ uniform float uTexOn;
   }
 
   updateTileTextures(tv, tile) {
-    tv.idData.set(tile.cells);
+    const cells = tile.cells;
+    for (let i = 0; i < N * N; i++) tv.idData[i * 2] = cells[i];
     tv.idTex.needsUpdate = true;
     const s = tile.season;
     let any = 0;
@@ -1537,6 +1606,54 @@ uniform float uTexOn;
     tv.seasonIdTex.needsUpdate = true;
     tv.seasonAmtTex.needsUpdate = true;
     tv.mat.uniforms.uSeasonOn.value = any;
+    this.updateRoadLines(tv, tile);
+  }
+
+  // Realistic lane lines: mark the centreline cells of roads at least 12 cells
+  // (3 units) wide. The shader uses this small mask to draw a dashed pale line
+  // on wide roads only; narrow roads and paths get none.
+  updateRoadLines(tv, tile) {
+    const d = tv.idData;
+    if (!d) return;
+    for (let i = 0; i < N * N; i++) d[i * 2 + 1] = 0;
+    const world = tile.world;
+    const get = (gx, gz) => {
+      const tx = Math.floor(gx / N), tz = Math.floor(gz / N);
+      const t = world && world.tiles.get(tx + ',' + tz);
+      if (!t) return 0;
+      const lx = gx - tx * N, lz = gz - tz * N;
+      return t.cells[lz * N + lx];
+    };
+    const road = (v) => v === SURF.CEMENT;
+    const baseX = tile.tx * N, baseZ = tile.tz * N;
+    const cells = tile.cells;
+    for (let cz = 0; cz < N; cz++) {
+      for (let cx = 0; cx < N; cx++) {
+        if (cells[cz * N + cx] !== SURF.CEMENT) continue;
+        const gx = baseX + cx, gz = baseZ + cz;
+        let xl = 0, xr = 0, zl = 0, zr = 0;
+        while (xl < 16 && road(get(gx - xl - 1, gz))) xl++;
+        while (xr < 16 && road(get(gx + xr + 1, gz))) xr++;
+        while (zl < 16 && road(get(gx, gz - zl - 1))) zl++;
+        while (zr < 16 && road(get(gx, gz + zr + 1))) zr++;
+        const wx = xl + xr + 1, wz = zl + zr + 1;
+        // The shorter extent is the road width; the longer one is its length.
+        // A road longer in z is north-south, so its centre line runs along z.
+        const o = (cz * N + cx) * 2 + 1;
+        if (wx >= 12 && wx < wz) {
+          const c = cx + (xr - xl + 1) / 2;
+          if (Math.abs(cx + 0.5 - c) < 0.25) d[o] = 1;
+          else if (Math.abs(cx - c) < 0.25) d[o] = 2;
+          else if (Math.abs(cx + 1 - c) < 0.25) d[o] = 3;
+        } else if (wz >= 12 && wz < wx) {
+          const c = cz + (zr - zl + 1) / 2;
+          if (Math.abs(cz + 0.5 - c) < 0.25) d[o] = 4;
+          else if (Math.abs(cz - c) < 0.25) d[o] = 5;
+          else if (Math.abs(cz + 1 - c) < 0.25) d[o] = 6;
+        }
+      }
+    }
+    tv.idTex.needsUpdate = true;
   }
 
   // Load the tiles around the camera and drop the ones that scrolled away. A
@@ -1577,6 +1694,14 @@ uniform float uTexOn;
         rebuilt.add(key);
       }
       this.syncTileBake(tv, tile);
+    }
+    // Road centre lines cross tile edges, so refresh them after every kept
+    // tile has its cells, including newly loaded neighbours.
+    if (changed) {
+      for (const key of keep) {
+        const t = world.tiles.get(key), tv = this.tileViews.get(key);
+        if (t && tv) this.updateRoadLines(tv, t);
+      }
     }
     // A fence that crosses a tile edge reads the cells of the next tile, so
     // when one tile is rebuilt its neighbour on that edge is rebuilt too.

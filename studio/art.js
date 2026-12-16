@@ -25,6 +25,18 @@ export function normalizeStyleKey(key) {
   if (key === 'greywater' || key == null || key === '') return 'chicago';
   return STYLES.includes(key) ? key : 'chicago';
 }
+
+// Realistic photo surface per Chicago house type: 1 brick, 2 greystone,
+// 4 plain wall with damp strip only (stucco and frame houses). Shared by the
+// house builder and the edited-window trim so both pick the same colour.
+export function chicagoWallSurf(era) {
+  const id = (era && era.id) || '';
+  if (id === 'chi_greystone' || id === 'chi_twflat_grey' || id === 'chi_ridge_hip' || id === 'chi_church') return 2;
+  if (id === 'chi_bungalow' || id === 'chi_bungalow_tan' || id === 'chi_twflat' || id === 'chi_cottage_brick'
+    || id === 'chi_ridge_gable' || id === 'chi_ridge_tower' || id === 'chi_store' || id === 'chi_school') return 1;
+  if (id === 'chi_cottage_stucco' || id === 'chi_cottage_frame' || id === 'chi_ridge_stucco') return 4;
+  return 0;
+}
 export function packStyle(key) { return STYLE_CODE[normalizeStyleKey(key)]; }
 export function unpackStyle(code) { return CODE_STYLE[code] || 'chicago'; }
 
@@ -171,8 +183,8 @@ export const ART = {
   // Real brick and stone in neutral daylight. Less fog, natural wall hues,
   // extra trim, gutters, shingle rows and window frames in geometry and shader.
   realistic: {
-    sky: '#b9d2e4',
-    fog: '#c7d8e2', fogNear: 62, fogFar: 185,
+    sky: '#c7d5dd',
+    fog: '#c7d5dd', fogNear: 38, fogFar: 120,
     sun: '#fff4e0', sunI: 1.25,
     ambientSky: '#e8f1f6', ambientGround: '#8b8d7d', ambientI: 1.08,
     ground: ['#000000', '#7d9860', '#858782', '#c2beb1', '#987f63', '#587f94', '#8aa16d'],

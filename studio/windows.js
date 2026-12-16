@@ -8,7 +8,7 @@
 // The data lives on the building item as item.win and is saved only for edited
 // buildings, so old maps and untouched houses keep their exact old drawing.
 
-import { shade, ERA_BY_ID } from './art.js';
+import { shade, ERA_BY_ID, chicagoWallSurf } from './art.js';
 
 export const WIN_SHAPES = ['square', 'tall', 'wide', 'arch'];
 const SHAPE_SIZE = {
@@ -244,7 +244,7 @@ function faceTri(m, wall, p1, p2, p3, off, hex) {
   m.triN(a, b, c, hex, n[0], n[1], n[2]);
 }
 
-function drawRectWindow(m, wall, u, y, gw, gh, off, trim, glass) {
+function drawRectWindow(m, wall, u, y, gw, gh, off, trim, glass, glassSurf = 0) {
   const B = WIN_BORDER;
   const hw = gw / 2, hh = gh / 2;
   // frame: top, bottom, left, right strips
@@ -253,10 +253,13 @@ function drawRectWindow(m, wall, u, y, gw, gh, off, trim, glass) {
   faceQuad(m, wall, u - hw - B, y - hh, u - hw, y + hh, off, trim);
   faceQuad(m, wall, u + hw, y - hh, u + hw + B, y + hh, off, trim);
   // recessed glass panel, slightly closer to the wall
+  const prev = m.realSurf;
+  m.realSurf = glassSurf;
   faceQuad(m, wall, u - hw, y - hh, u + hw, y + hh, off - 0.015, glass);
+  m.realSurf = prev;
 }
 
-function drawArchWindow(m, wall, u, y, gw, gh, off, trim, glass) {
+function drawArchWindow(m, wall, u, y, gw, gh, off, trim, glass, glassSurf = 0) {
   const B = WIN_BORDER;
   const r = gw / 2;
   const bottom = y - gh / 2;
@@ -280,20 +283,27 @@ function drawArchWindow(m, wall, u, y, gw, gh, off, trim, glass) {
     m.quadN(a, b, c, d, trim, n[0], n[1], n[2]);
   }
   // recessed glass: lower rectangle and a semicircular top
+  const prev = m.realSurf;
+  m.realSurf = glassSurf;
   faceQuad(m, wall, u - r, bottom, u + r, spring, off - 0.015, glass);
   const ctr = [u, spring];
   for (let i = 0; i < seg; i++) {
     const a0 = (i / seg) * Math.PI, a1 = ((i + 1) / seg) * Math.PI;
     faceTri(m, wall, ctr, [u + Math.cos(a0) * r, spring + Math.sin(a0) * r], [u + Math.cos(a1) * r, spring + Math.sin(a1) * r], off - 0.015, glass);
   }
+  m.realSurf = prev;
 }
 
 export function drawEditedWindows(m, item, era, style, w, d, fh, H) {
   if (!Array.isArray(item.win)) return;
   const walls = windowWalls(item, era, w, d, fh, H);
   const neon = !!style.neon;
-  const trimBase = neon ? shade(era.trim, -0.82) : era.trim;
+  // Realistic: dark trim on greystone, light trim on brick, and glass tagged
+  // 7 so the Realistic shader adds the diagonal shine.
+  const stone = style.realistic && chicagoWallSurf(era) === 2;
+  const trimBase = neon ? shade(era.trim, -0.82) : (stone ? '#3b3f3e' : era.trim);
   const glassBase = neon ? '#ffe6b0' : era.window;
+  const glassSurf = style.realistic ? 7 : 0;
   for (let i = 0; i < item.win.length; i++) {
     const win = item.win[i];
     if (!win || !windowFits(win, walls)) continue;
@@ -303,8 +313,8 @@ export function drawEditedWindows(m, item, era, style, w, d, fh, H) {
     const picked = item._winSel === i;
     const trim = picked ? '#ffd08a' : trimBase;
     const p = windowLocal(win, wall);
-    if (win.shape === 'arch') drawArchWindow(m, wall, p.u, p.y, dims.w, dims.h, off, trim, glassBase);
-    else drawRectWindow(m, wall, p.u, p.y, dims.w, dims.h, off, trim, glassBase);
+    if (win.shape === 'arch') drawArchWindow(m, wall, p.u, p.y, dims.w, dims.h, off, trim, glassBase, glassSurf);
+    else drawRectWindow(m, wall, p.u, p.y, dims.w, dims.h, off, trim, glassBase, glassSurf);
   }
 }
 

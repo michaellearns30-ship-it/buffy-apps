@@ -8,7 +8,7 @@
 // from addBuilding() when an era has a houseType, and from the tile builder for
 // the car / platform / track prop kinds.
 
-import { shade } from './art.js';
+import { shade, chicagoWallSurf } from './art.js';
 import { drawEditedWindows } from './windows.js';
 
 const LIT = ['#ffe6b0', '#cfe8ff', '#ffd08a'];
@@ -16,17 +16,6 @@ const CAR_COLORS = {
   red: '#7e322b', blue: '#35536f', grey: '#7d8284', green: '#3f5c49',
   white: '#d8d5cc', black: '#2c2f31', tan: '#a48c6c',
 };
-
-// Realistic photo surface per Chicago house type: 1 brick, 2 greystone,
-// 4 plain wall with damp strip only (stucco and frame houses).
-function chicagoWallSurf(era) {
-  const id = era.id || '';
-  if (id === 'chi_greystone' || id === 'chi_twflat_grey' || id === 'chi_ridge_hip' || id === 'chi_church') return 2;
-  if (id === 'chi_bungalow' || id === 'chi_bungalow_tan' || id === 'chi_twflat' || id === 'chi_cottage_brick'
-    || id === 'chi_ridge_gable' || id === 'chi_ridge_tower' || id === 'chi_store' || id === 'chi_school') return 1;
-  if (id === 'chi_cottage_stucco' || id === 'chi_cottage_frame' || id === 'chi_ridge_stucco') return 4;
-  return 0;
-}
 
 function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
   const edited = Array.isArray(item.win);
@@ -44,6 +33,8 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
   const trim = neon ? shade(era.trim, -0.82) : era.trim;
   let roofA = neon ? shade(era.roof, -0.93) : era.roof;
   let roofB = neon ? shade(era.roof2, -0.93) : era.roof2;
+  const winTrim = wallSurf === 2 ? '#3b3f3e' : trim;
+  const winSash = wallSurf === 2 ? '#5a5e5c' : shade(trim, -0.32);
   if (lego) {
     // each roof gets its own bright plastic colour instead of one grey for all
     const roofs = ['#e63b2e', '#2f8fe8', '#34c44a', '#f2c21a', '#ff8a1f', '#35c5d6'];
@@ -130,13 +121,19 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       return;
     }
     if (realistic) {
-      // stone lintel and sill, projecting keystone, double-hung sash and a
-      // soft pale reflection on the upper glass
-      m.box(x, y, zf + 0.01, ww + 0.15, wh + 0.15, 0.045, trim);
+      // four thin trim boxes around the glass: light on brick, dark on greystone;
+      // the glass gets its diagonal shine in the Realistic shader
+      const t = 0.055;
+      m.box(x - ww / 2 - t / 2, y, zf + 0.055, t, wh + 2 * t, 0.06, winTrim);
+      m.box(x + ww / 2 + t / 2, y, zf + 0.055, t, wh + 2 * t, 0.06, winTrim);
+      m.box(x, y + wh / 2 + t / 2, zf + 0.055, ww, t, 0.06, winTrim);
+      m.box(x, y - wh / 2 - t / 2, zf + 0.055, ww, t, 0.06, winTrim);
+      const prevSurf = m.realSurf;
+      m.realSurf = 7;
       m.box(x, y, zf + 0.038, ww, wh, 0.05, hex);
-      m.box(x, y, zf + 0.067, 0.028, wh, 0.016, shade(trim, -0.32));
-      m.box(x, y + wh * 0.08, zf + 0.067, ww, 0.028, 0.016, shade(trim, -0.32));
-      m.box(x, y + wh * 0.20, zf + 0.064, ww * 0.78, wh * 0.07, 0.012, shade(hex, 0.34));
+      m.realSurf = prevSurf;
+      m.box(x, y, zf + 0.067, 0.028, wh, 0.016, winSash);
+      m.box(x, y + wh * 0.08, zf + 0.067, ww, 0.028, 0.016, winSash);
       m.box(x, y + wh / 2 + 0.10, zf + 0.055, ww + 0.28, 0.085, 0.15, trim);
       m.box(x, y + wh / 2 + 0.155, zf + 0.05, ww * 0.20, 0.065, 0.11, shade(trim, 0.10));
       m.box(x, y - wh / 2 - 0.105, zf + 0.068, ww + 0.32, 0.075, 0.20, trim);
@@ -180,9 +177,16 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       return;
     }
     if (realistic) {
-      m.box(xw + sx * 0.012, y, z, 0.045, wh + 0.14, ww + 0.14, trim);
+      const t = 0.055;
+      m.box(xw + sx * 0.06, y + wh / 2 + t / 2, z, 0.06, t, ww + 2 * t, winTrim);
+      m.box(xw + sx * 0.06, y - wh / 2 - t / 2, z, 0.06, t, ww + 2 * t, winTrim);
+      m.box(xw + sx * 0.06, y, z - ww / 2 - t / 2, 0.06, wh, t, winTrim);
+      m.box(xw + sx * 0.06, y, z + ww / 2 + t / 2, 0.06, wh, t, winTrim);
+      const prevSurf = m.realSurf;
+      m.realSurf = 7;
       m.box(xw + sx * 0.042, y, z, 0.05, wh, ww, hex);
-      m.box(xw + sx * 0.07, y + wh * 0.08, z, 0.016, 0.028, ww, shade(trim, -0.32));
+      m.realSurf = prevSurf;
+      m.box(xw + sx * 0.07, y + wh * 0.08, z, 0.016, 0.028, ww, winSash);
       m.box(xw + sx * 0.055, y + wh / 2 + 0.085, z, 0.14, 0.075, ww + 0.24, trim);
       m.box(xw + sx * 0.065, y - wh / 2 - 0.09, z, 0.18, 0.065, ww + 0.28, trim);
       return;
@@ -297,12 +301,11 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       B(cx - hw, y - 0.04, cz, 0.1, fhT, hd * 2, trim);
       if (anime) for (const s of [-1, 1]) B(cx + s * (rh + 0.06), y + rr + 0.10, cz, 0.055, 0.16, 0.08, trim);
       if (realistic) {
-        const gc = shade(trim, -0.38);
+        const gc = '#3f4445';
         B(cx, y - fhT * 0.5 - 0.02, cz + hd + 0.06, hw * 2 + 0.05, 0.065, 0.09, gc);
         B(cx, y - fhT * 0.5 - 0.02, cz - hd - 0.06, hw * 2 + 0.05, 0.065, 0.09, gc);
         B(cx + hw + 0.06, y - fhT * 0.5 - 0.02, cz, 0.09, 0.065, hd * 2 + 0.05, gc);
         B(cx - hw - 0.06, y - fhT * 0.5 - 0.02, cz, 0.09, 0.065, hd * 2 + 0.05, gc);
-        B(cx + hw + 0.055, y / 2, cz + hd - 0.015, 0.06, y - 0.14, 0.06, gc);
       }
     }
     B(cx, y + rr + 0.04, cz, rh * 2 + (cartoon ? 0.32 : anime ? 0.12 : 0.18), cartoon ? 0.16 : anime ? 0.06 : 0.1, cartoon ? 0.24 : anime ? 0.11 : 0.16, colB);
@@ -341,10 +344,9 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
         if (cartoon) B(cx, y + rr * 0.30, cz + rd / 2 + 0.04, 0.18, rr * 0.62, 0.13, trim);
         if (anime) B(cx, y + rr + 0.12, cz, 0.05, 0.17, 0.07, trim);
         if (realistic) {
-          const gc = shade(trim, -0.38);
+          const gc = '#3f4445';
           B(cx, y - fhT * 0.5 - 0.02, cz + hd + 0.06, hw * 2 + 0.05, 0.065, 0.09, gc);
           B(cx, y - fhT * 0.5 - 0.02, cz - hd - 0.06, hw * 2 + 0.05, 0.065, 0.09, gc);
-          B(cx + hw + 0.055, y / 2, cz + hd - 0.015, 0.06, y - 0.14, 0.06, gc);
           const tiles = Math.max(2, Math.round((rd + ov * 2) / 0.38));
           for (let i = 0; i <= tiles; i++) B(cx, y + rr + 0.12, cz - rd / 2 - ov + (i / tiles) * (rd + ov * 2), 0.19, 0.045, 0.18, shade(colB, 0.12));
         }
@@ -363,10 +365,9 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
         B(cx - hw, y - 0.04, cz, 0.1, fhT, hd * 2, trim);
         if (anime) for (const s of [-1, 1]) B(cx + s * (hw - 0.05), y + rr + 0.10, cz, 0.055, 0.15, 0.07, trim);
         if (realistic) {
-          const gc = shade(trim, -0.38);
+          const gc = '#3f4445';
           B(cx + hw + 0.06, y - fhT * 0.5 - 0.02, cz, 0.09, 0.065, hd * 2 + 0.05, gc);
           B(cx - hw - 0.06, y - fhT * 0.5 - 0.02, cz, 0.09, 0.065, hd * 2 + 0.05, gc);
-          B(cx - hw - 0.055, y / 2, cz + hd - 0.015, 0.06, y - 0.14, 0.06, gc);
           const tiles = Math.max(2, Math.round((rw + ov * 2) / 0.36));
           for (let i = 0; i <= tiles; i++) B(cx - rw / 2 - ov + (i / tiles) * (rw + ov * 2), y + rr + 0.12, cz, 0.18, 0.045, 0.19, shade(colB, 0.12));
         }
@@ -380,25 +381,39 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
 
   // ---- brick bungalow: low hipped roof, front dormer, porch steps, wide front bay
   if (era.houseType === 'bungalow') {
+    // red brick bungalow: the whole front wall carries the house-front photo;
+    // tan bungalows and every other style keep the projecting bay
+    const useFacade = realistic && era.id === 'chi_bungalow';
     const xBay = baySide * (-w * 0.17);
-    const xDoor = -baySide * (w * 0.28);
-    B(0, H / 2, 0, w, H, d, wall);
+    const xDoor = useFacade ? 0 : -baySide * (w * 0.28);
+    if (useFacade) {
+      const prev = m.realSurf;
+      // front face = 5 (photo facade), other faces = 8 (brick tile at the
+      // smaller scale that matches the photo's brick courses)
+      m.realSurf = 8;
+      m.box(0, H / 2, 0, w, H, d, wall, 0, 5);
+      m.realSurf = prev;
+    } else {
+      B(0, H / 2, 0, w, H, d, wall);
+    }
     B(0, 0.11, 0, w + 0.09, 0.22, d + 0.09, trim);
     if (!lite) B(0, H - 0.04, 0, w + 0.06, 0.08, d + 0.06, trim);
 
     // wide front bay beside the door
     const bw = w * 0.56, bz = zf + 0.15;
-    B(xBay, (0.22 + H) / 2, bz, bw, H - 0.22, 0.34, wall);
-    B(xBay, 0.2, bz + 0.02, bw + 0.09, 0.2, 0.42, trim);
-    B(xBay, H + 0.02, bz, bw + 0.08, 0.08, 0.42, trim);
     const wy = 0.24 + (H - 0.24) * 0.58;
-    for (let i = 0; i < 3; i++) fWin(xBay + (i - 1) * bw * 0.29, wy, bz + 0.18, bw * 0.22, Math.min(0.58, (H - 0.3) * 0.62), glassHex(i));
-    sWin(baySide, xBay + baySide * bw / 2, wy, bz, 0.35, 0.42, glassHex(4));
-    sWin(-baySide, xBay - baySide * bw / 2, wy, bz, 0.35, 0.42, glassHex(5));
+    if (!useFacade) {
+      B(xBay, (0.22 + H) / 2, bz, bw, H - 0.22, 0.34, wall);
+      B(xBay, 0.2, bz + 0.02, bw + 0.09, 0.2, 0.42, trim);
+      B(xBay, H + 0.02, bz, bw + 0.08, 0.08, 0.42, trim);
+      for (let i = 0; i < 3; i++) fWin(xBay + (i - 1) * bw * 0.29, wy, bz + 0.18, bw * 0.22, Math.min(0.58, (H - 0.3) * 0.62), glassHex(i));
+      sWin(baySide, xBay + baySide * bw / 2, wy, bz, 0.35, 0.42, glassHex(4));
+      sWin(-baySide, xBay - baySide * bw / 2, wy, bz, 0.35, 0.42, glassHex(5));
+    }
 
     // door, raised stoop, steps, piers and porch canopy
     const stoopY = 0.24, doorW = 0.42, doorH = Math.min(0.78, H - stoopY - 0.22);
-    door(xDoor, stoopY, zf, doorW, doorH, doorC);
+    door(xDoor, stoopY, zf, doorW, doorH, useFacade ? '#e6e1d5' : doorC);
     B(xDoor, stoopY - 0.05, zf + 0.42, 1.02, 0.11, 0.74, trim);
     steps(xDoor, zf + 0.76, stoopY, 2, 0.86, trim);
     const py = 0.24 + doorH + 0.2;
@@ -414,7 +429,7 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     hipRoof(0, 0, w, d, H, rise, 0.42, roofA, roofB, 0.3);
 
     // front dormer on the front slope: box with a window and a small gable roof
-    const dx = xBay * 0.9, dz = zf - 0.55, dy = H + 0.2;
+    const dx = useFacade ? 0 : xBay * 0.9, dz = zf - 0.55, dy = H + 0.2;
     B(dx, dy + 0.18, dz, bw * 0.62, 0.5, 0.62, wall);
     fWin(dx, dy + 0.22, dz + 0.31, bw * 0.42, 0.28, glassHex(7));
     if (clay) B(dx, dy + 0.5, dz, bw * 0.74, 0.12, 0.76, roofB);
@@ -685,7 +700,11 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       for (let f = 0; f < floors; f++) {
         const wy = f * fh + fh * 0.55;
         if (clay) m.cpanel(tx - 0.0, wy, tz + 0.58, 0.3, 0.5, glassHex(50 + f), 1, shade(wall, -0.35));
-        else B(tx, wy, tz + 0.58, 0.3, 0.5, 0.1, glassHex(50 + f));
+        else {
+          if (realistic) m.realSurf = 7;
+          B(tx, wy, tz + 0.58, 0.3, 0.5, 0.1, glassHex(50 + f));
+          if (realistic) m.realSurf = 0;
+        }
       }
       B(tx, th + 0.3, tz, 0.07, 0.5, 0.07, trim);
       chimney(-baySide * w * 0.3, -d * 0.22, H + 0.4, H + 1.5);
@@ -715,7 +734,9 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       for (let i = 1; i < 3; i++) B(gx - gw / 2 + i * gw / 3, gy, zf + 0.08, 0.08, gh, 0.08, trim);
     } else {
       B(gx, gy, zf + 0.02, gw + 0.14, gh + 0.12, 0.07, trim);
+      if (realistic) m.realSurf = 7;
       B(gx, gy, zf + 0.055, gw, gh, 0.07, glassHex(1));
+      if (realistic) m.realSurf = 0;
       for (let i = 1; i < 3; i++) B(gx - gw / 2 + i * gw / 3, gy, zf + 0.095, 0.07, gh, 0.04, trim);
       B(gx, gy + gh * 0.42, zf + 0.095, gw, 0.05, 0.04, trim);
     }
@@ -744,7 +765,9 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
         for (let i = 1; i < 3; i++) B(xs - 0.08, gy, -swz / 2 + i * swz / 3, 0.08, gh, 0.08, trim);
       } else {
         B(xs - 0.02, gy, 0, 0.07, gh + 0.12, swz + 0.14, trim);
+        if (realistic) m.realSurf = 7;
         B(xs - 0.055, gy, 0, 0.07, gh, swz, glassHex(2));
+        if (realistic) m.realSurf = 0;
         for (let i = 1; i < 3; i++) B(xs - 0.095, gy, -swz / 2 + i * swz / 3, 0.04, gh, 0.07, trim);
         B(xs - 0.095, gy + gh * 0.42, 0, 0.04, 0.05, swz, trim);
       }
@@ -797,8 +820,10 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     B(tx, 0.16, tz, tw + 0.12, 0.32, tw + 0.12, trim);
     B(tx, H * 0.98, tz, tw + 0.08, 0.1, tw + 0.08, trim);
     B(tx, th - 0.05, tz, tw + 0.18, 0.16, tw + 0.18, trim);
+    if (realistic) m.realSurf = 7;
     B(tx, th - 0.6, tz + tw / 2 + 0.01, 0.5, 0.72, 0.08, neon ? shade(era.window, -0.6) : era.window);
     B(tx - tw / 2 - 0.01, th - 0.6, tz, 0.08, 0.72, 0.5, neon ? shade(era.window, -0.6) : era.window);
+    if (realistic) m.realSurf = 0;
     door(tx, 0.24, tz + tw / 2, 0.4, 0.72, doorC);
     if (clay) {
       B(tx, th + 0.5, tz, tw * 0.7, 0.9, tw * 0.7, roofB);
@@ -862,6 +887,30 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
 
 export function addChicagoHouse(m, item, era, style, w, d, fh, H, r, seed) {
   addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed);
+  // Realistic brick and greystone houses: dark grey gutters on flat roofs and
+  // thin downspouts down the two front corners. Sloped roofs already carry
+  // their eave gutters in hipRoof/gable. No extra draw call or light.
+  if (style.realistic) {
+    const surf = chicagoWallSurf(era);
+    if (surf === 1 || surf === 2) {
+      const gc = '#3f4445';
+      const flat = era.houseType === 'twflat' || era.houseType === 'greystone' || era.houseType === 'store' || era.houseType === 'school';
+      const topY = flat ? H + 0.16 : H - 0.06;
+      const prev = m.realSurf;
+      m.realSurf = 0;
+      for (const s of [-1, 1]) {
+        m.box(s * (w / 2 - 0.06), (topY + 0.12) / 2, d / 2 + 0.08, 0.06, topY - 0.12, 0.06, gc);
+      }
+      if (flat) {
+        const hw = w / 2 + 0.14, hd = d / 2 + 0.14;
+        m.box(0, topY, hd + 0.05, hw * 2 + 0.05, 0.065, 0.09, gc);
+        m.box(0, topY, -hd - 0.05, hw * 2 + 0.05, 0.065, 0.09, gc);
+        m.box(hw + 0.05, topY, 0, 0.09, 0.065, hd * 2 + 0.05, gc);
+        m.box(-hw - 0.05, topY, 0, 0.09, 0.065, hd * 2 + 0.05, gc);
+      }
+      m.realSurf = prev;
+    }
+  }
   if (Array.isArray(item.win)) drawEditedWindows(m, item, era, style, w, d, fh, H);
 }
 
