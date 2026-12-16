@@ -17,6 +17,17 @@ const CAR_COLORS = {
   white: '#d8d5cc', black: '#2c2f31', tan: '#a48c6c',
 };
 
+// Realistic photo surface per Chicago house type: 1 brick, 2 greystone,
+// 4 plain wall with damp strip only (stucco and frame houses).
+function chicagoWallSurf(era) {
+  const id = era.id || '';
+  if (id === 'chi_greystone' || id === 'chi_twflat_grey' || id === 'chi_ridge_hip' || id === 'chi_church') return 2;
+  if (id === 'chi_bungalow' || id === 'chi_bungalow_tan' || id === 'chi_twflat' || id === 'chi_cottage_brick'
+    || id === 'chi_ridge_gable' || id === 'chi_ridge_tower' || id === 'chi_store' || id === 'chi_school') return 1;
+  if (id === 'chi_cottage_stucco' || id === 'chi_cottage_frame' || id === 'chi_ridge_stucco') return 4;
+  return 0;
+}
+
 function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
   const edited = Array.isArray(item.win);
   const clay = !!style.clay;
@@ -26,6 +37,7 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
   const cartoon = !!style.cartoon;
   const realistic = !!style.realistic;
   const lego = !!style.lego;
+  const wallSurf = realistic ? chicagoWallSurf(era) : 0;
 
   const wall = neon ? shade(era.wall, -0.94) : era.wall;
   const wallAlt = neon ? shade(era.wall2, -0.94) : era.wall2;
@@ -75,8 +87,11 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
         else sz = 0.10;
       }
     }
+    const prevSurf = m.realSurf;
+    if (realistic && (hex === wall || hex === wallAlt)) m.realSurf = wallSurf;
     if (clay && Math.min(sx, sy, sz) > 0.1) m.rbox(x, y, z, sx, sy, sz, hex, Math.min(0.09, Math.min(sx, sy, sz) * 0.24));
     else m.box(x, y, z, sx, sy, sz, hex);
+    m.realSurf = prevSurf;
   };
 
   // A window on a wall that faces +z (front) at local z = zf.
@@ -267,10 +282,13 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     const rr = anime ? rise * 1.14 : cartoon ? rise * 0.84 : realistic ? rise * 1.08 : rise;
     const hw = rw / 2 + ov, hd = rd / 2 + ov;
     const rh = Math.max(0.08, hw * ridgeFrac);
+    const prevSurf = m.realSurf;
+    m.realSurf = 3;
     m.quadN([cx - hw, y, cz + hd], [cx + hw, y, cz + hd], [cx + rh, y + rr, cz], [cx - rh, y + rr, cz], colA, 0, 1, 1);
     m.quadN([cx + hw, y, cz - hd], [cx - hw, y, cz - hd], [cx - rh, y + rr, cz], [cx + rh, y + rr, cz], colA, 0, 1, -1);
     m.triN([cx + hw, y, cz + hd], [cx + hw, y, cz - hd], [cx + rh, y + rr, cz], colB, 1, 1, 0);
     m.triN([cx - hw, y, cz - hd], [cx - hw, y, cz + hd], [cx - rh, y + rr, cz], colB, -1, 1, 0);
+    m.realSurf = prevSurf;
     if (!lite) {
       const fhT = cartoon ? 0.17 : anime ? 0.035 : realistic ? 0.085 : 0.08;
       B(cx, y - 0.04, cz + hd, hw * 2, fhT, 0.1, trim);
@@ -307,11 +325,15 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     const rr = anime ? rise * 1.18 : cartoon ? rise * 0.80 : realistic ? rise * 1.10 : rise;
     const hw = rw / 2 + ov, hd = rd / 2 + ov;
     const fhT = cartoon ? 0.17 : anime ? 0.035 : realistic ? 0.085 : 0.08;
+    const prevSurf = m.realSurf;
     if (ridgeZ) {
+      m.realSurf = 3;
       m.quadN([cx - hw, y, cz + hd], [cx - hw, y, cz - hd], [cx, y + rr, cz - hd], [cx, y + rr, cz + hd], colA, -1, 1, 0);
       m.quadN([cx + hw, y, cz - hd], [cx + hw, y, cz + hd], [cx, y + rr, cz + hd], [cx, y + rr, cz - hd], colB, 1, 1, 0);
+      m.realSurf = (gableHex === wall || gableHex === wallAlt) ? wallSurf : 0;
       m.triN([cx - rw / 2, y, cz + rd / 2], [cx + rw / 2, y, cz + rd / 2], [cx, y + rr, cz + rd / 2], gableHex, 0, 0, 1);
       m.triN([cx + rw / 2, y, cz - rd / 2], [cx - rw / 2, y, cz - rd / 2], [cx, y + rr, cz - rd / 2], gableHex, 0, 0, -1);
+      m.realSurf = prevSurf;
       if (!lite) {
         B(cx, y + rr + 0.04, cz, cartoon ? 0.26 : anime ? 0.07 : 0.15, cartoon ? 0.15 : anime ? 0.055 : 0.1, rd + ov * 2, colB);
         B(cx, y - 0.04, cz + hd, hw * 2, fhT, 0.1, trim);
@@ -328,10 +350,13 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
         }
       }
     } else {
+      m.realSurf = 3;
       m.quadN([cx - hw, y, cz + hd], [cx + hw, y, cz + hd], [cx + hw, y + rr, cz], [cx - hw, y + rr, cz], colA, 0, 1, 1);
       m.quadN([cx + hw, y, cz - hd], [cx - hw, y, cz - hd], [cx - hw, y + rr, cz], [cx + hw, y + rr, cz], colB, 0, 1, -1);
+      m.realSurf = (gableHex === wall || gableHex === wallAlt) ? wallSurf : 0;
       m.triN([cx + rw / 2, y, cz - rd / 2], [cx + rw / 2, y, cz + rd / 2], [cx + rw / 2, y + rr, cz], gableHex, 1, 0, 0);
       m.triN([cx - rw / 2, y, cz + rd / 2], [cx - rw / 2, y, cz - rd / 2], [cx - rw / 2, y + rr, cz], gableHex, -1, 0, 0);
+      m.realSurf = prevSurf;
       if (!lite) {
         B(cx, y + rr + 0.04, cz, rw + ov * 2, cartoon ? 0.15 : anime ? 0.055 : 0.1, cartoon ? 0.24 : anime ? 0.07 : 0.15, colB);
         B(cx + hw, y - 0.04, cz, 0.1, fhT, hd * 2, trim);
@@ -395,8 +420,11 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     if (clay) B(dx, dy + 0.5, dz, bw * 0.74, 0.12, 0.76, roofB);
     else {
       const mw = bw * 0.36, md = 0.4, my = dy + 0.42;
+      const prevSurf = m.realSurf;
+      m.realSurf = 3;
       m.quadN([dx - mw, my, dz + md], [dx - mw, my, dz - md], [dx, my + 0.24, dz - md], [dx, my + 0.24, dz + md], roofB, -1, 1, 0);
       m.quadN([dx + mw, my, dz - md], [dx + mw, my, dz + md], [dx, my + 0.24, dz + md], [dx, my + 0.24, dz - md], roofB, 1, 1, 0);
+      m.realSurf = prevSurf;
       B(dx, my + 0.24, dz, 0.1, 0.08, 0.86, roofA);
     }
 
@@ -626,8 +654,11 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       fWin(0, dy + 0.24, dz + 0.33, 0.5, 0.3, glassHex(41));
       if (clay) B(0, dy + 0.54, dz, 1.04, 0.12, 0.8, roofB);
       else {
+        const prevSurf = m.realSurf;
+        m.realSurf = 3;
         m.quadN([-0.52, dy + 0.46, dz + 0.4], [-0.52, dy + 0.46, dz - 0.4], [0, dy + 0.74, dz - 0.4], [0, dy + 0.74, dz + 0.4], roofB, -1, 1, 0);
         m.quadN([0.52, dy + 0.46, dz - 0.4], [0.52, dy + 0.46, dz + 0.4], [0, dy + 0.74, dz + 0.4], [0, dy + 0.74, dz - 0.4], roofB, 1, 1, 0);
+        m.realSurf = prevSurf;
         B(0, dy + 0.74, dz, 0.1, 0.08, 0.88, roofA);
       }
       chimney(baySide * w * 0.28, -d * 0.18, H + 0.3, H + 1.45);
@@ -637,12 +668,16 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       // round corner tower with a tall conical roof
       const tx = baySide * (w / 2 - 0.34), tz = zf - 0.22, th = H + 1.5;
       if (clay) {
+        if (realistic) m.realSurf = wallSurf;
         m.cylinder(tx, 0.02, tz, 0.62, th, 10, wall, 0.56);
+        if (realistic) m.realSurf = 0;
         m.cylinder(tx, th - 0.18, tz, 0.7, 0.16, 10, trim);
         m.cylinder(tx, th, tz, 0.62, 0.12, 10, trim, 0.9);
         m.cone(tx, th + 0.1, tz, 0.92, 1.25, 8, roofB);
       } else {
+        if (realistic) m.realSurf = wallSurf;
         m.cylinder(tx, 0.02, tz, 0.62, th, 10, wall, 0.56);
+        if (realistic) m.realSurf = 0;
         m.cylinder(tx, th - 0.18, tz, 0.7, 0.16, 10, trim);
         m.cylinder(tx, th, tz, 0.62, 0.12, 10, trim, 0.9);
         m.cone(tx, th + 0.1, tz, 0.92, lite ? 1.1 : 1.35, lite ? 4 : 8, roofB);

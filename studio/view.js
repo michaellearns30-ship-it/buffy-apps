@@ -3,7 +3,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { ART, styleColour, hexToRgb01, normalizeStyleKey, LEGO_BRICK_COLORS } from './art.js';
-import { Mesh, addBuilding, addTree, addBush, addRock, addLamp, addBench, addWallSegment, addBridge, addSnow, fenceLayout, addFencePost, addFencePanel, TREE_FORMS, TREE_SIZE } from './shapes.js';
+import { Mesh, addBuilding, addTree, addBush, addRock, addLamp, addBench, addWallSegment, addBridge, addSnow, fenceLayout, addFencePost, addFencePanel, TREE_FORMS, TREE_SIZE, buildingSize } from './shapes.js';
 import { bridgeLayout } from './bridge.js';
 import { addCar, addPlatform, addTrack } from './chicago.js';
 import { N, WORLD, CELL, HALF, SURF, eraOf } from './world.js';
@@ -15,9 +15,11 @@ THREE.ColorManagement.enabled = false;
 
 const GROUND_VERT = `
 varying vec2 vUv;
+varying vec2 vGPos;
 varying float vDepth;
 void main() {
   vUv = uv;
+  vGPos = (modelMatrix * vec4(position, 1.0)).xz;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   vDepth = -mv.z;
   gl_Position = projectionMatrix * mv;
@@ -32,6 +34,10 @@ uniform sampler2D uSeasonAmt;
 uniform float uSeasonOn;
 uniform sampler2D uShade;
 uniform sampler2D uGlow;
+uniform sampler2D uTexAsphalt;
+uniform sampler2D uTexSidewalk;
+uniform sampler2D uTexGrass;
+uniform float uTexOn;
 uniform sampler2D uBake;
 uniform float uBakeOn;
 uniform float uShadeOn;
@@ -44,6 +50,7 @@ uniform vec3 g1, g2, g3, g4, g5, g6;
 uniform vec3 uFogColor;
 uniform float uFogNear, uFogFar;
 varying vec2 vUv;
+varying vec2 vGPos;
 varying float vDepth;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -174,22 +181,42 @@ void main() {
     if (edge) base *= 0.88;
     col = base;
   } else if (uStyle == 7) {
-    // realistic: daylight ground with fine grain, soft worn patches and faint
-    // paving joints, not the wet blue-grey of Chicago
+    // realistic: daylight ground. Three small photo tiles carry the asphalt,
+    // sidewalk and lawn; until they load, or if they fail, painted grain and
+    // joints draw instead. One texture read per pixel.
     vec3 base = surface(cls(id));
-    float grain = hash(floor(uv * 300.0)) * 0.07 + hash(floor(uv * 47.0)) * 0.04;
-    base *= 0.95 + grain;
-    float worn = sin(uv.x * 8.0 + sin(uv.y * 6.0)) * 0.5 + 0.5;
-    base = mix(base, base * 1.06, smoothstep(0.55, 0.9, worn) * 0.35);
-    if (id > 2.5 && id < 3.5) {
-      vec2 pj = abs(fract(uv * 256.0) - 0.5);
-      float joint = smoothstep(0.46, 0.5, max(pj.x, pj.y));
-      base *= 1.0 - joint * 0.12;
+    if (uTexOn > 0.5) {
+      if ((id > 0.5 && id < 1.5) || id > 5.5) {
+        vec3 p = texture2D(uTexGrass, vGPos / 3.0).rgb;
+        base *= clamp(p / vec3(0.471, 0.513, 0.348), 0.62, 1.24);
+      } else if (id > 1.5 && id < 2.5) {
+        vec3 p = texture2D(uTexAsphalt, vGPos / 5.0).rgb;
+        base *= vec3(0.61, 0.62, 0.65) * clamp(p / vec3(0.352, 0.349, 0.363), 0.55, 1.50);
+      } else if (id > 2.5 && id < 3.5) {
+        vec3 p = texture2D(uTexSidewalk, vGPos / 1.25).rgb;
+        base = mix(base, p * vec3(0.98, 0.96, 0.92), 0.88);
+      } else {
+        float grain = hash(floor(uv * 300.0)) * 0.06;
+        base *= 0.96 + grain;
+      }
+    } else {
+      float grain = hash(floor(uv * 300.0)) * 0.07 + hash(floor(uv * 47.0)) * 0.04;
+      base *= 0.95 + grain;
+      float worn = sin(uv.x * 8.0 + sin(uv.y * 6.0)) * 0.5 + 0.5;
+      base = mix(base, base * 1.06, smoothstep(0.55, 0.9, worn) * 0.35);
+      if (id > 2.5 && id < 3.5) {
+        vec2 pj = abs(fract(uv * 256.0) - 0.5);
+        float joint = smoothstep(0.46, 0.5, max(pj.x, pj.y));
+        base *= 1.0 - joint * 0.12;
+      }
     }
     if (id > 4.5 && id < 5.5) {
       float w = sin((uv.x + uv.y) * 22.0 + uTime * 0.6) * 0.5 + 0.5;
       base *= 0.95 + w * 0.07;
     }
+    // flat soft shadow patch under house edges and trees: one small read
+    float sh = uShadeOn > 0.001 ? texture2D(uShade, uv).r * uShadeOn : 0.0;
+    base = mix(base, uShadowCol, sh * 0.78);
     if (edge) base *= 0.93;
     col = base;
   } else if (uStyle == 8) {
@@ -452,6 +479,7 @@ export class View {
     this.tileViews = new Map();
     // how many tiles stay loaded around the camera: 1 means a 3 by 3 block
     this.loadRadius = 1;
+    this.initRealTextures();
     this.styleUniforms = this.makeStyleUniforms();
 
     // one shadow catcher under the camera, big enough for the whole view
@@ -546,6 +574,42 @@ export class View {
       : k === 'anime' ? 9 : 0;
   }
 
+  // Six small photo tiles for the Realistic look only: brick, greystone,
+  // asphalt, sidewalk, grass and shingles. They live under studio/textures/
+  // and load once when the page opens. The first frame, and any failed file,
+  // keeps the old flat procedural look.
+  initRealTextures() {
+    const blank = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1, THREE.RGBAFormat);
+    blank.needsUpdate = true;
+    this.realTexU = {
+      uTexBrick: { value: blank }, uTexGreystone: { value: blank },
+      uTexAsphalt: { value: blank }, uTexSidewalk: { value: blank },
+      uTexGrass: { value: blank }, uTexShingles: { value: blank },
+      uTexOn: { value: 0 },
+    };
+    const files = {
+      uTexBrick: 'brick', uTexGreystone: 'greystone', uTexAsphalt: 'asphalt',
+      uTexSidewalk: 'sidewalk', uTexGrass: 'grass', uTexShingles: 'shingles',
+    };
+    const loader = new THREE.TextureLoader();
+    const maxAniso = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+    const keys = Object.keys(files);
+    let loaded = 0;
+    for (const key of keys) {
+      loader.load(new URL('./textures/' + files[key] + '.jpg', import.meta.url).href, (tex) => {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = true;
+        tex.anisotropy = maxAniso;
+        tex.needsUpdate = true;
+        this.realTexU[key].value = tex;
+        loaded++;
+        if (loaded === keys.length) this.realTexU.uTexOn.value = 1;
+      }, undefined, () => { /* a missing file keeps the flat fallback */ });
+    }
+  }
+
   // Fresh uniform values for one tile, so each tile can draw in its own look.
   makeStyleUniformValues(styleKey) {
     const s = ART[styleKey] || ART.chicago;
@@ -562,6 +626,10 @@ export class View {
       g4: { value: new THREE.Color('#4a3f33') },
       g5: { value: new THREE.Color('#2e3d45') },
       g6: { value: new THREE.Color('#4e6338') },
+      uTexAsphalt: this.realTexU.uTexAsphalt,
+      uTexSidewalk: this.realTexU.uTexSidewalk,
+      uTexGrass: this.realTexU.uTexGrass,
+      uTexOn: this.realTexU.uTexOn,
       uFogColor: { value: new THREE.Color(s.fog) },
       uFogNear: { value: s.fogNear },
       uFogFar: { value: s.fogFar },
@@ -573,8 +641,9 @@ export class View {
   applyStyleUniformValues(u, styleKey) {
     const s = ART[styleKey] || ART.chicago;
     u.uStyle.value = this.styleIndex(styleKey);
-    u.uShadeOn.value = s.paper ? 1 : s.lowpoly ? 0.85 : s.clay ? 0.7 : 0;
-    if (s.paperShadow || s.lowShadow || s.clayShadow) u.uShadowCol.value.set(s.paperShadow || s.lowShadow || s.clayShadow);
+    u.uShadeOn.value = s.paper ? 1 : s.lowpoly ? 0.85 : s.clay ? 0.7 : s.realistic ? 1 : 0;
+    if (s.realistic) u.uShadowCol.value.set('#262b24');
+    else if (s.paperShadow || s.lowShadow || s.clayShadow) u.uShadowCol.value.set(s.paperShadow || s.lowShadow || s.clayShadow);
     u.uWet.value = s.wet;
     // fog and sky follow the map default so tile edges blend into one scene
     u.uFogColor.value.set(this.style.fog);
@@ -620,13 +689,14 @@ export class View {
   }
 
   // ---- solids ------------------------------------------------------------
-  geometryFrom(pos, nor, col, idx, sway, paperUv) {
+  geometryFrom(pos, nor, col, idx, sway, paperUv, realMats) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('sway', new THREE.Float32BufferAttribute(sway || new Array(pos.length / 3).fill(0), 1));
     if (paperUv && paperUv.length) g.setAttribute('aPaper', new THREE.Float32BufferAttribute(paperUv, 4));
+    if (realMats && realMats.length) g.setAttribute('aReal', new THREE.Float32BufferAttribute(realMats, 1));
     g.setIndex(new THREE.Uint32BufferAttribute(idx, 1));
     g.computeBoundingSphere();
     return g;
@@ -911,15 +981,23 @@ varying vec3 vWN;
     return mat;
   }
 
-  // Realistic: fine masonry grain and mortar on upright walls, rows of roof
-  // shingles on flatter slopes, and a soft top lift under daylight Lambert.
+  // Realistic: small photo tiles on walls (brick or greystone by house type),
+  // roof slopes (shingles) and ground; a darker damp strip at the foot of
+  // walls; and a soft top lift under daylight Lambert. The surface tag aReal
+  // picks the photo. Before the photos load the old painted courses draw.
   realisticPatch(mat) {
     const wind = this.windUniform;
+    const rt = this.realTexU;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWind = wind;
-      shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n' + shader.vertexShader.replace(
+      shader.uniforms.uTexBrick = rt.uTexBrick;
+      shader.uniforms.uTexGreystone = rt.uTexGreystone;
+      shader.uniforms.uTexShingles = rt.uTexShingles;
+      shader.uniforms.uTexOn = rt.uTexOn;
+      shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nattribute float aReal;\nvarying float vReal;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n' + shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+  vReal = aReal;
   if (sway > 0.0) {
     float ph = position.x * 0.45 + position.z * 0.32;
     transformed.x += sin(uWind * 1.35 + ph) * sway;
@@ -928,46 +1006,72 @@ varying vec3 vWN;
   vWN = normalize(mat3(modelMatrix) * normal);
   vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
       );
-      shader.fragmentShader = `varying vec3 vWPos;
-varying vec3 vWN;
+      shader.fragmentShader = `varying vec3 vWPos;\nvarying vec3 vWN;\nvarying float vReal;
+uniform sampler2D uTexBrick;
+uniform sampler2D uTexGreystone;
+uniform sampler2D uTexShingles;
+uniform float uTexOn;
 ` + shader.fragmentShader.replace(
         '#include <fog_fragment>',
         `vec3 rN = normalize(vWN);
   vec3 rBase = gl_FragColor.rgb;
-  float rLum = dot(rBase, vec3(0.299, 0.587, 0.114));
-  vec2 ruv = abs(rN.x) > 0.5 ? vec2(vWPos.z, vWPos.y) : (abs(rN.z) > 0.5 ? vec2(vWPos.x, vWPos.y) : vWPos.xz);
-  float rn = fract(sin(dot(floor(ruv * 22.0), vec2(12.9898, 78.233))) * 43758.5453);
-  float rm = sin(ruv.x * 2.7 + sin(ruv.y * 1.9) * 1.4) * 0.5 + 0.5;
-  gl_FragColor.rgb *= 0.95 + rn * 0.065 + rm * 0.03;
   float ra = abs(rN.y);
-  if (ra < 0.24) {
-    // upright wall: small brick/stone courses with pale mortar joints
-    if (rLum > 0.18) {
-      vec2 bp = vec2(abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x, vWPos.y);
-      float row = floor(bp.y / 0.26);
-      bp.x += mod(row, 2.0) * 0.26;
-      vec2 bf = fract(bp / vec2(0.52, 0.26));
-      float my = 1.0 - smoothstep(0.0, 0.06, min(bf.y, 1.0 - bf.y));
-      float mx = 1.0 - smoothstep(0.0, 0.04, min(bf.x, 1.0 - bf.x));
-      float bh = fract(sin(dot(vec2(floor(bp.x / 0.52), row), vec2(12.9, 78.2))) * 43758.5453);
-      gl_FragColor.rgb *= (0.91 + bh * 0.15) * (1.0 - max(my, mx) * 0.22);
+  float surf = vReal;
+  bool brickWall = surf > 0.5 && surf < 1.5;
+  bool stoneWall = surf > 1.5 && surf < 2.5;
+  bool shingleRoof = surf > 2.5 && surf < 3.5;
+  if (uTexOn > 0.5) {
+    if (brickWall || stoneWall) {
+      vec2 wallUV = vec2(abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x, vWPos.y);
+      if (brickWall) {
+        vec3 ph = texture2D(uTexBrick, wallUV / 1.55).rgb;
+        gl_FragColor.rgb *= clamp(ph / vec3(0.667, 0.520, 0.426), 0.45, 1.75);
+      } else {
+        vec3 ph = texture2D(uTexGreystone, wallUV / 1.85).rgb;
+        gl_FragColor.rgb *= clamp(ph / vec3(0.773, 0.761, 0.731), 0.55, 1.55);
+      }
+    } else if (shingleRoof) {
+      vec2 rf = vec2(abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x, vWPos.y / max(0.55, abs(rN.y)));
+      vec3 ph = texture2D(uTexShingles, rf / 1.25).rgb;
+      gl_FragColor.rgb *= clamp(ph / vec3(0.427, 0.407, 0.368), 0.45, 1.65);
     }
-  } else if (ra < 0.78) {
-    // sloping roof: overlapping shingle rows with cut tabs
-    vec2 rf = vec2(abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x, vWPos.y);
-    float srow = floor(rf.y / 0.16 + 0.001);
-    float soff = mod(srow, 2.0) * 0.16;
-    vec2 sf = fract(vec2(rf.x / 0.30 + soff, rf.y / 0.16));
-    float edge = 1.0 - smoothstep(0.0, 0.10, sf.y);
-    float cut = 1.0 - smoothstep(0.0, 0.05, min(sf.x, 1.0 - sf.x));
-    float sh = fract(sin(dot(vec2(floor(rf.x / 0.30 + soff), srow), vec2(12.9898, 78.233))) * 43758.5453);
-    gl_FragColor.rgb *= (0.90 + sh * 0.16) * (1.0 - max(edge * 0.28, cut * 0.18));
+  } else if (brickWall || stoneWall || shingleRoof) {
+    // fallback before the photos load: painted courses and shingle tabs
+    if (brickWall || stoneWall) {
+      float rLum = dot(rBase, vec3(0.299, 0.587, 0.114));
+      if (rLum > 0.18) {
+        vec2 bp = vec2(abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x, vWPos.y);
+        float row = floor(bp.y / 0.26);
+        bp.x += mod(row, 2.0) * 0.26;
+        vec2 bf = fract(bp / vec2(0.52, 0.26));
+        float my = 1.0 - smoothstep(0.0, 0.06, min(bf.y, 1.0 - bf.y));
+        float mx2 = 1.0 - smoothstep(0.0, 0.04, min(bf.x, 1.0 - bf.x));
+        float bh = fract(sin(dot(vec2(floor(bp.x / 0.52), row), vec2(12.9, 78.2))) * 43758.5453);
+        gl_FragColor.rgb *= (0.91 + bh * 0.15) * (1.0 - max(my, mx2) * 0.22);
+      }
+    } else {
+      vec2 rf = vec2(abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x, vWPos.y / max(0.55, abs(rN.y)));
+      float srow = floor(rf.y / 0.16 + 0.001);
+      float soff = mod(srow, 2.0) * 0.16;
+      vec2 sf = fract(vec2(rf.x / 0.30 + soff, rf.y / 0.16));
+      float edge = 1.0 - smoothstep(0.0, 0.10, sf.y);
+      float cut = 1.0 - smoothstep(0.0, 0.05, min(sf.x, 1.0 - sf.x));
+      float sh = fract(sin(dot(vec2(floor(rf.x / 0.30 + soff), srow), vec2(12.9898, 78.233))) * 43758.5453);
+      gl_FragColor.rgb *= (0.90 + sh * 0.16) * (1.0 - max(edge * 0.28, cut * 0.18));
+    }
+  }
+  // damp and dirt strip at the foot of every upright wall, plinth and post
+  if (ra < 0.24) {
+    float damp = clamp(1.0 - vWPos.y / 0.42, 0.0, 1.0);
+    damp = damp * damp * (0.78 + 0.22 * sin(vWPos.x * 5.3 + vWPos.z * 4.1));
+    gl_FragColor.rgb *= 1.0 - damp * 0.40;
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.84, 0.82, 0.73), damp * 0.60);
   }
   gl_FragColor.rgb *= 0.97 + clamp(rN.y, 0.0, 1.0) * 0.055;
   #include <fog_fragment>`,
       );
     };
-    mat.customProgramCacheKey = () => 'realisticMasonry';
+    mat.customProgramCacheKey = () => 'realisticPhotoMasonry';
     return mat;
   }
 
@@ -1035,6 +1139,60 @@ varying vec3 vWN;
     for (const [key] of tile.walls) {
       const [x, z] = tile.cellCenter(key % N, Math.floor(key / N));
       stamp(x, z, 0.55, 0.65);
+    }
+    tv.shadeTex.needsUpdate = true;
+  }
+
+  // Realistic: soft dark patches under every house edge and tree, baked once
+  // per tile into the same small shade texture the paper look uses. No lights
+  // and nothing extra in the frame loop.
+  stampRealShadows(tile, tv) {
+    const d = tv.shadeData;
+    const per = N / WORLD;
+    d.fill(0);
+    const put = (k, v) => { const b = v * 255; if (b > d[k]) d[k] = Math.min(255, b); };
+    const stampCircle = (wx, wz, rx, rz, strength) => {
+      const cx = (wx + WORLD / 2) * per, cz = (wz + WORLD / 2) * per;
+      const prx = Math.max(1.2, rx * per), prz = Math.max(1.2, rz * per);
+      const j0 = Math.max(0, Math.floor(cx - prx)), j1 = Math.min(N - 1, Math.ceil(cx + prx));
+      const i0 = Math.max(0, Math.floor(cz - prz)), i1 = Math.min(N - 1, Math.ceil(cz + prz));
+      for (let iz = i0; iz <= i1; iz++) for (let jx = j0; jx <= j1; jx++) {
+        const qx = (jx + 0.5 - cx) / prx, qz = (iz + 0.5 - cz) / prz;
+        const q = Math.hypot(qx, qz);
+        if (q >= 1) continue;
+        put(iz * N + jx, (1 - q) * (1 - q) * strength);
+      }
+    };
+    const stampRect = (wx, wz, hx, hz, rot, margin, strength) => {
+      const c = Math.cos(rot || 0), s = Math.sin(rot || 0);
+      const r = (Math.hypot(hx, hz) + margin) * per;
+      const cx = (wx + WORLD / 2) * per, cz = (wz + WORLD / 2) * per;
+      const j0 = Math.max(0, Math.floor(cx - r)), j1 = Math.min(N - 1, Math.ceil(cx + r));
+      const i0 = Math.max(0, Math.floor(cz - r)), i1 = Math.min(N - 1, Math.ceil(cz + r));
+      for (let iz = i0; iz <= i1; iz++) for (let jx = j0; jx <= j1; jx++) {
+        const dx = (jx + 0.5) / per - WORLD / 2 - wx, dz = (iz + 0.5) / per - WORLD / 2 - wz;
+        const lx = dx * c + dz * s, lz = -dx * s + dz * c;
+        const ox = Math.max(Math.abs(lx) - hx, 0), oz = Math.max(Math.abs(lz) - hz, 0);
+        const od = Math.hypot(ox, oz) / margin;
+        if (od >= 1) continue;
+        put(iz * N + jx, (1 - od) * (1 - od) * strength);
+      }
+    };
+    for (const it of tile.items) {
+      const sc = it.scale || 1;
+      if (it.kind === 'build') {
+        const era = eraOf(it);
+        const sk = normalizeStyleKey(tile.itemStyleKey(it));
+        const M = buildingSize(era, ART[sk] || this.style, it.floors || 1);
+        stampRect(it.x, it.z + 0.15, M.w / 2 + 0.05, M.d / 2 + 0.22, it.rot || 0, 0.95, 0.92);
+      } else if (it.kind === 'tree') {
+        const form = it.form || 'pine';
+        const size = TREE_SIZE[form] || TREE_SIZE.round;
+        const r = size.w * 0.44 * sc + 0.12;
+        stampCircle(it.x + 0.10, it.z + 0.08, r, r, 0.78);
+      } else if (it.kind === 'bush') {
+        stampCircle(it.x + 0.06, it.z + 0.05, 0.55 * sc + 0.08, 0.55 * sc + 0.08, 0.6);
+      }
     }
     tv.shadeTex.needsUpdate = true;
   }
@@ -1187,14 +1345,14 @@ varying vec3 vWN;
     tv.meshPos = [];
     tv.meshIdx = [];
     const shadowOn = this.shadows && (this.styleKey === 'chicago' || this.styleKey === 'greywater' || this.styleKey === 'realistic');
-    let paperShadows = false, neonGlow = false;
+    let paperShadows = false, neonGlow = false, realShadows = false;
     for (const [key, mesh] of groups) {
       if (!mesh.pos.length) continue;
       const s = ART[key] || ART.chicago;
       const offset = tv.meshPos.length / 3;
       for (let i = 0; i < mesh.pos.length; i++) tv.meshPos.push(mesh.pos[i]);
       for (let i = 0; i < mesh.idx.length; i++) tv.meshIdx.push(mesh.idx[i] + offset);
-      const g = this.geometryFrom(mesh.pos, mesh.nor, mesh.col, mesh.idx, mesh.sway, mesh.paperUV);
+      const g = this.geometryFrom(mesh.pos, mesh.nor, mesh.col, mesh.idx, mesh.sway, mesh.paperUV, mesh.realMats);
       const solid = new THREE.Mesh(g, this.solidMaterialFor(key));
       solid.castShadow = shadowOn;
       solid.receiveShadow = shadowOn;
@@ -1213,9 +1371,11 @@ varying vec3 vWN;
       }
       if (s.paper || s.lowpoly || s.clay) paperShadows = true;
       if (s.neon) neonGlow = true;
+      if (s.realistic) realShadows = true;
     }
     if (paperShadows) this.stampPaperShadows(tile, tv);
     if (neonGlow) this.stampNeonGlow(tile, tv, 'neon');
+    if (realShadows) this.stampRealShadows(tile, tv);
     tv.built = true;
   }
 

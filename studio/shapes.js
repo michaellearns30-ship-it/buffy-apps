@@ -41,6 +41,11 @@ export class Mesh {
     // piece is thinner than one visible line
     this.faceJitter = style.faceJitter || 0;
     this.minThick = style.minThick || 0;
+    // realistic: per-vertex surface class (0 none, 1 brick, 2 greystone,
+    // 3 shingles, 4 plain wall), so the photo shader knows what it draws
+    this.realistic = !!style.realistic;
+    this.realMats = [];
+    this.realSurf = 0;
   }
   origin(x, y, z, yaw) { this.ox = x; this.oy = y; this.oz = z; this.yaw = yaw || 0; return this; }
   _w(p) {
@@ -91,6 +96,7 @@ export class Mesh {
       this.nor.push(nx, ny, nz);
       this.col.push(rgb[0] * f, rgb[1] * f, rgb[2] * f);
       this.sway.push(sw ? Math.max(0, P[1] - swY) * sw : 0);
+      if (this.realistic) this.realMats.push(this.realSurf);
     }
     if (this.paper) {
       // per vertex: distance along the piece, and the size of the piece
