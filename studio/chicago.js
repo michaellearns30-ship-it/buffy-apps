@@ -85,6 +85,58 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     m.realSurf = prevSurf;
   };
 
+  // Realistic contact shading: a short soft gradient on the wall under a
+  // window sill, canopy, stoop or eave. Two vertex colours, no extra light.
+  const contactFront = (x, yTop, z, w, h, hexBottom, hexTop, surf) => {
+    if (!realistic) return;
+    const prev = m.realSurf;
+    m.realSurf = surf;
+    m.quad([x - w / 2, yTop - h, z], [x + w / 2, yTop - h, z], [x + w / 2, yTop, z], [x - w / 2, yTop, z], hexBottom, undefined, hexTop);
+    m.realSurf = prev;
+  };
+  const contactSide = (sx, xw, yTop, z, w, h, hexBottom, hexTop, surf) => {
+    if (!realistic) return;
+    const prev = m.realSurf;
+    m.realSurf = surf;
+    const x = xw + sx * 0.006;
+    if (sx > 0) m.quad([x, yTop - h, z + w / 2], [x, yTop - h, z - w / 2], [x, yTop, z - w / 2], [x, yTop, z + w / 2], hexBottom, undefined, hexTop);
+    else m.quad([x, yTop - h, z - w / 2], [x, yTop - h, z + w / 2], [x, yTop, z + w / 2], [x, yTop, z - w / 2], hexBottom, undefined, hexTop);
+    m.realSurf = prev;
+  };
+  // Realistic window trim: one merged frame (16 tris) instead of four boxes
+  // (48 tris). Only the front and outer side faces are drawn.
+  const frameFront = (x, y, zf, ww, wh, t, depth, hex) => {
+    const x0 = x - ww / 2 - t, x1 = x + ww / 2 + t;
+    const y0 = y - wh / 2 - t, y1 = y + wh / 2 + t;
+    const ix0 = x - ww / 2, ix1 = x + ww / 2;
+    const iy0 = y - wh / 2, iy1 = y + wh / 2;
+    const z = zf + depth;
+    m.quadN([x0, iy1, z], [x1, iy1, z], [x1, y1, z], [x0, y1, z], hex, 0, 0, 1);
+    m.quadN([x0, y0, z], [x1, y0, z], [x1, iy0, z], [x0, iy0, z], hex, 0, 0, 1);
+    m.quadN([x0, iy0, z], [ix0, iy0, z], [ix0, iy1, z], [x0, iy1, z], hex, 0, 0, 1);
+    m.quadN([ix1, iy0, z], [x1, iy0, z], [x1, iy1, z], [ix1, iy1, z], hex, 0, 0, 1);
+    m.quadN([x0, y1, z], [x1, y1, z], [x1, y1, zf], [x0, y1, zf], hex, 0, 1, 0);
+    m.quadN([x0, y0, zf], [x1, y0, zf], [x1, y0, z], [x0, y0, z], hex, 0, -1, 0);
+    m.quadN([x0, y0, zf], [x0, y0, z], [x0, y1, z], [x0, y1, zf], hex, -1, 0, 0);
+    m.quadN([x1, y0, z], [x1, y0, zf], [x1, y1, zf], [x1, y1, z], hex, 1, 0, 0);
+  };
+  const frameSide = (sx, xw, y, z, ww, wh, t, depth, hex) => {
+    const z0 = z - ww / 2 - t, z1 = z + ww / 2 + t;
+    const y0 = y - wh / 2 - t, y1 = y + wh / 2 + t;
+    const iz0 = z - ww / 2, iz1 = z + ww / 2;
+    const iy0 = y - wh / 2, iy1 = y + wh / 2;
+    const xf = xw + sx * depth, xb = xw;
+    const nx = sx;
+    m.quadN([xf, iy1, z0], [xf, iy1, z1], [xf, y1, z1], [xf, y1, z0], hex, nx, 0, 0);
+    m.quadN([xf, y0, z0], [xf, y0, z1], [xf, iy0, z1], [xf, iy0, z0], hex, nx, 0, 0);
+    m.quadN([xf, iy0, z0], [xf, iy0, iz0], [xf, iy1, iz0], [xf, iy1, z0], hex, nx, 0, 0);
+    m.quadN([xf, iy0, iz1], [xf, iy0, z1], [xf, iy1, z1], [xf, iy1, iz1], hex, nx, 0, 0);
+    m.quadN([xb, y1, z0], [xf, y1, z0], [xf, y1, z1], [xb, y1, z1], hex, 0, 1, 0);
+    m.quadN([xb, y0, z0], [xf, y0, z0], [xf, y0, z1], [xb, y0, z1], hex, 0, -1, 0);
+    m.quadN([xb, y0, z0], [xf, y0, z0], [xf, y1, z0], [xb, y1, z0], hex, 0, 0, -1);
+    m.quadN([xb, y0, z1], [xf, y0, z1], [xf, y1, z1], [xb, y1, z1], hex, 0, 0, 1);
+  };
+
   // A window on a wall that faces +z (front) at local z = zf.
   const fWin = (x, y, zf, ww, wh, hex) => {
     if (edited) return;
@@ -121,13 +173,14 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       return;
     }
     if (realistic) {
-      // four thin trim boxes around the glass: light on brick, dark on greystone;
-      // the glass gets its diagonal shine in the Realistic shader
+      // one merged trim frame: 4 front quads + 4 outer side quads = 16 tris,
+      // instead of four boxes (48 tris). Back and inner faces are skipped.
       const t = 0.055;
-      m.box(x - ww / 2 - t / 2, y, zf + 0.055, t, wh + 2 * t, 0.06, winTrim);
-      m.box(x + ww / 2 + t / 2, y, zf + 0.055, t, wh + 2 * t, 0.06, winTrim);
-      m.box(x, y + wh / 2 + t / 2, zf + 0.055, ww, t, 0.06, winTrim);
-      m.box(x, y - wh / 2 - t / 2, zf + 0.055, ww, t, 0.06, winTrim);
+      m.winFrames++;
+      const prevFrameSurf = m.realSurf;
+      m.realSurf = 0;
+      frameFront(x, y, zf, ww, wh, t, 0.085, winTrim);
+      m.realSurf = prevFrameSurf;
       const prevSurf = m.realSurf;
       m.realSurf = 7;
       m.box(x, y, zf + 0.038, ww, wh, 0.05, hex);
@@ -138,6 +191,7 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       m.box(x, y + wh / 2 + 0.155, zf + 0.05, ww * 0.20, 0.065, 0.11, shade(trim, 0.10));
       m.box(x, y - wh / 2 - 0.105, zf + 0.068, ww + 0.32, 0.075, 0.20, trim);
       m.box(x, y - wh / 2 - 0.165, zf + 0.055, ww + 0.18, 0.045, 0.10, shade(trim, -0.22));
+      contactFront(x, y - wh / 2 - 0.1875, zf + 0.006, ww + 0.32, 0.10, wall, shade(wall, -0.42), wallSurf);
       return;
     }
     B(x, y, zf + 0.015, ww + 0.11, wh + 0.11, 0.055, trim);
@@ -178,10 +232,11 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     }
     if (realistic) {
       const t = 0.055;
-      m.box(xw + sx * 0.06, y + wh / 2 + t / 2, z, 0.06, t, ww + 2 * t, winTrim);
-      m.box(xw + sx * 0.06, y - wh / 2 - t / 2, z, 0.06, t, ww + 2 * t, winTrim);
-      m.box(xw + sx * 0.06, y, z - ww / 2 - t / 2, 0.06, wh, t, winTrim);
-      m.box(xw + sx * 0.06, y, z + ww / 2 + t / 2, 0.06, wh, t, winTrim);
+      m.winFrames++;
+      const prevFrameSurf = m.realSurf;
+      m.realSurf = 0;
+      frameSide(sx, xw, y, z, ww, wh, t, 0.085, winTrim);
+      m.realSurf = prevFrameSurf;
       const prevSurf = m.realSurf;
       m.realSurf = 7;
       m.box(xw + sx * 0.042, y, z, 0.05, wh, ww, hex);
@@ -189,13 +244,14 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       m.box(xw + sx * 0.07, y + wh * 0.08, z, 0.016, 0.028, ww, winSash);
       m.box(xw + sx * 0.055, y + wh / 2 + 0.085, z, 0.14, 0.075, ww + 0.24, trim);
       m.box(xw + sx * 0.065, y - wh / 2 - 0.09, z, 0.18, 0.065, ww + 0.28, trim);
+      contactSide(sx, xw, y - wh / 2 - 0.1225, z, ww + 0.28, 0.10, wall, shade(wall, -0.42), wallSurf);
       return;
     }
     B(xw + sx * 0.02, y, z, 0.055, wh + 0.1, ww + 0.1, trim);
     B(xw + sx * 0.05, y, z, 0.06, wh, ww, hex);
   };
 
-  const door = (x, yBase, zf, dw, dh, hex) => {
+  const door = (x, yBase, zf, dw, dh, hex, facade) => {
     if (clay) { m.cpanel(x, yBase + dh / 2, zf, dw, dh, hex, 1, shade(wall, -0.35)); return; }
     if (lego) {
       m.box(x, yBase + (dh + 0.08) / 2, zf + 0.012, dw + 0.14, dh + 0.08, 0.055, '#f7f7f2');
@@ -218,12 +274,16 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       return;
     }
     if (realistic) {
-      m.box(x, yBase + dh / 2, zf + 0.012, dw + 0.18, dh + 0.12, 0.05, trim);
+      // The facade door is a little smaller and has no top cap, so the photo's
+      // transom above it stays visible.
+      const fw = facade ? 0.08 : 0.18;
+      const fh2 = facade ? 0.02 : 0.12;
+      m.box(x, yBase + dh / 2, zf + 0.012, dw + fw, dh + fh2, 0.05, trim);
       m.box(x, yBase + dh / 2, zf + 0.04, dw, dh, 0.05, hex);
       m.box(x, yBase + dh * 0.30, zf + 0.073, dw * 0.68, dh * 0.32, 0.016, shade(hex, -0.18));
       m.box(x, yBase + dh * 0.70, zf + 0.073, dw * 0.68, dh * 0.32, 0.016, shade(hex, -0.18));
       m.box(x, yBase + dh * 0.90, zf + 0.073, dw * 0.86, dh * 0.10, 0.018, shade(hex, 0.28));
-      m.box(x, yBase + dh + 0.105, zf + 0.055, dw + 0.30, 0.085, 0.15, trim);
+      if (!facade) m.box(x, yBase + dh + 0.105, zf + 0.055, dw + 0.30, 0.085, 0.15, trim);
       m.box(x + dw * 0.30, yBase + dh * 0.48, zf + 0.09, 0.038, 0.09, 0.04, '#b08d45');
       return;
     }
@@ -385,7 +445,7 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     // tan bungalows and every other style keep the projecting bay
     const useFacade = realistic && era.id === 'chi_bungalow';
     const xBay = baySide * (-w * 0.17);
-    const xDoor = useFacade ? 0 : -baySide * (w * 0.28);
+    const xDoor = useFacade ? -0.008 : -baySide * (w * 0.28);
     if (useFacade) {
       const prev = m.realSurf;
       // front face = 5 (photo facade), other faces = 8 (brick tile at the
@@ -411,17 +471,36 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       sWin(-baySide, xBay - baySide * bw / 2, wy, bz, 0.35, 0.42, glassHex(5));
     }
 
-    // door, raised stoop, steps, piers and porch canopy
-    const stoopY = 0.24, doorW = 0.42, doorH = Math.min(0.78, H - stoopY - 0.22);
-    door(xDoor, stoopY, zf, doorW, doorH, useFacade ? '#e6e1d5' : doorC);
-    B(xDoor, stoopY - 0.05, zf + 0.42, 1.02, 0.11, 0.74, trim);
-    steps(xDoor, zf + 0.76, stoopY, 2, 0.86, trim);
-    const py = 0.24 + doorH + 0.2;
-    for (const s of [-1, 1]) B(xDoor + s * 0.46, (stoopY + py) / 2, zf + 0.72, 0.15, py - stoopY, 0.15, trim);
-    B(xDoor, py, zf + 0.46, 1.16, 0.12, 0.98, roofA);
-    if (!lite) {
-      B(xDoor, py + 0.05, zf + 0.95, 1.2, 0.08, 0.1, trim);
-      B(xDoor, py - 0.04, zf + 0.8, 1.02, 0.08, 0.08, trim);
+    // door, stoop, steps, piers and porch canopy. On the photo facade the
+    // geometry door sits on the photo door (x -0.008, y 0..0.84) and the
+    // canopy is smaller, so more of the photo shows.
+    const stoopY = useFacade ? 0.06 : 0.24;
+    const doorW = useFacade ? 0.374 : 0.42;
+    const doorH = useFacade ? 0.84 : Math.min(0.78, H - stoopY - 0.22);
+    const doorBase = useFacade ? 0 : stoopY;
+    door(xDoor, doorBase, zf, doorW, doorH, useFacade ? '#e6e1d5' : doorC, useFacade);
+    if (useFacade) {
+      B(xDoor, 0.03, zf + 0.30, 0.78, 0.06, 0.60, trim);
+      steps(xDoor, zf + 0.60, 0.06, 1, 0.70, trim);
+    } else {
+      B(xDoor, stoopY - 0.05, zf + 0.42, 1.02, 0.11, 0.74, trim);
+      steps(xDoor, zf + 0.76, stoopY, 2, 0.86, trim);
+    }
+    const py = useFacade ? 1.08 : 0.24 + doorH + 0.2;
+    if (useFacade) {
+      for (const s of [-1, 1]) B(xDoor + s * 0.36, (0.06 + py) / 2, zf + 0.52, 0.10, py - 0.06, 0.10, trim);
+      B(xDoor, py, zf + 0.30, 0.86, 0.10, 0.62, roofA);
+      if (!lite) B(xDoor, py - 0.02, zf + 0.60, 0.88, 0.06, 0.06, trim);
+      contactFront(xDoor, py - 0.04, zf + 0.006, 0.86, 0.12, '#7a4a38', '#2e211c', 0);
+    } else {
+      for (const s of [-1, 1]) B(xDoor + s * 0.46, (stoopY + py) / 2, zf + 0.72, 0.15, py - stoopY, 0.15, trim);
+      B(xDoor, py, zf + 0.46, 1.16, 0.12, 0.98, roofA);
+      if (!lite) {
+        B(xDoor, py + 0.05, zf + 0.95, 1.2, 0.08, 0.1, trim);
+        B(xDoor, py - 0.04, zf + 0.8, 1.02, 0.08, 0.08, trim);
+      }
+      contactFront(xDoor, py - 0.02, zf + 0.006, 1.16, 0.12, wall, shade(wall, -0.42), wallSurf);
+      contactFront(xDoor, stoopY + 0.10, zf + 0.006, 1.02, 0.10, shade(wall, -0.42), wall, wallSurf);
     }
 
     // low hipped roof, wide eaves
@@ -488,6 +567,9 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     }
     B(xDoor, H + 0.08, zf + 0.38, pw + 0.16, 0.11, 0.9, roofA);
     if (!lite) B(xDoor, H + 0.1, zf + 0.82, pw + 0.2, 0.09, 0.1, trim);
+    contactFront(xDoor, fh + 0.16, zf + 0.006, pw, 0.10, wall, shade(wall, -0.42), wallSurf);
+    contactFront(xDoor, H + 0.04, zf + 0.006, pw + 0.16, 0.10, wall, shade(wall, -0.42), wallSurf);
+    contactFront(xDoor, py0 + 0.10, zf + 0.006, pw, 0.10, shade(wall, -0.42), wall, wallSurf);
 
     // a window on the main wall beside the bay, on both floors
     const wx2 = -baySide * w * 0.14;
@@ -551,6 +633,7 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     door(xDoor, stoopY, zf, 0.42, dh, doorC);
     B(xDoor, stoopY / 2, zf + 0.42, 0.96, stoopY, 0.76, wallAlt);
     steps(xDoor, zf + 0.78, stoopY, 3, 0.82, trim);
+    contactFront(xDoor, stoopY + 0.10, zf + 0.006, 0.96, 0.10, shade(wall, -0.42), wall, wallSurf);
     if (!lite || clay) for (const s of [-1, 1]) B(xDoor + s * 0.5, stoopY / 2 + 0.08, zf + 0.42, 0.12, stoopY + 0.16, 0.8, wallAlt);
     fWin(xDoor, fh + fh * 0.55, zf, 0.5, fh * 0.5, glassHex(9));
     const xw = baySide * w * 0.12;
@@ -602,6 +685,8 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       B(xDoor, py, zf + 0.34, 0.96, 0.09, 0.7, roofA);
       for (const s of [-1, 1]) B(xDoor + s * 0.36, py - 0.24, zf + 0.62, 0.09, 0.48, 0.09, trim);
       if (!lite) B(xDoor, py + 0.04, zf + 0.68, 1.0, 0.07, 0.08, trim);
+      contactFront(xDoor, py - 0.02, zf + 0.006, 0.96, 0.12, wall, shade(wall, -0.42), wallSurf);
+      contactFront(xDoor, 0.18 + 0.10, zf + 0.006, 0.88, 0.10, shade(wall, -0.42), wall, wallSurf);
       for (const s of [-1, 1]) sWin(s, s * w / 2, wy, -d * 0.12, 0.42, 0.42, glassHex(3));
       chimney(baySide * w * 0.28, -d * 0.12, H + rise * 0.2, H + rise + 0.28);
     } else {
@@ -612,6 +697,8 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       for (const s of [-1, 1]) B(s * (w * 0.86 / 2 - 0.16), py / 2 + 0.1, zf + 0.74, 0.13, py, 0.13, trim);
       B(0, py + 0.12, zf + 0.42, w * 0.94, 0.1, 0.92, roofA);
       if (!lite) B(0, py + 0.16, zf + 0.86, w * 0.96, 0.07, 0.08, trim);
+      contactFront(0, py + 0.08, zf + 0.006, w * 0.94, 0.12, wall, shade(wall, -0.42), wallSurf);
+      contactFront(0, 0.2 + 0.10, zf + 0.006, w * 0.86, 0.10, shade(wall, -0.42), wall, wallSurf);
       door(0, 0.28, zf, 0.42, 0.68, doorC);
       fWin(-w * 0.28, 0.62, zf, w * 0.2, 0.42, glassHex(1));
       fWin(w * 0.28, 0.62, zf, w * 0.2, 0.42, glassHex(2));
@@ -639,6 +726,8 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     for (const px of [-w * 0.4, -w * 0.14, w * 0.14, w * 0.4]) B(px, py + (H - py) / 2, zf + 0.94, 0.13, H - py, 0.13, trim);
     B(0, H - 0.06, zf + 0.5, w * 0.94, 0.11, 1.14, roofA);
     if (!lite) B(0, H - 0.02, zf + 1.04, w * 0.96, 0.08, 0.08, trim);
+    contactFront(0, H - 0.08, zf + 0.006, w * 0.94, 0.12, wall, shade(wall, -0.42), wallSurf);
+    contactFront(0, py + 0.10, zf + 0.006, w * 0.92, 0.10, shade(wall, -0.42), wall, wallSurf);
     if (!lite || clay) {
       B(0, py + 0.44, zf + 0.94, w * 0.86, 0.06, 0.06, trim);
       for (const rxp of [-w * 0.27, 0, w * 0.27]) B(rxp, py + 0.34, zf + 0.94, w * 0.24, 0.06, 0.06, trim);
@@ -746,6 +835,8 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     const awn = neon ? shade(era.awning || '#3f6a58', -0.72) : (era.awning || '#3f6a58');
     B(gx, ay, zf + 0.17, gw + 0.2, 0.09, 0.36, awn);
     B(gx, ay - 0.18, zf + 0.35, gw + 0.16, 0.24, 0.05, awn);
+    contactFront(gx, ay - 0.04, zf + 0.006, gw + 0.2, 0.12, wall, shade(wall, -0.42), wallSurf);
+    contactFront(xDoor, 0.12 + 0.10, zf + 0.006, 0.44, 0.10, shade(wall, -0.42), wall, wallSurf);
 
     // sign board with block lettering
     const sy = fh + 0.28;
@@ -811,6 +902,7 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     door(0.2, 0.28, zf, 0.6, 1.05, doorC);
     B(0.2, 0.14, zf + 0.5, 1.5, 0.28, 0.9, trim);
     steps(0.2, zf + 0.96, 0.42, 3, 1.3, trim);
+    contactFront(0.2, 0.28 + 0.10, zf + 0.006, 1.5, 0.10, shade(wall, -0.42), wall, wallSurf);
     if (!lite) for (const s of [-1, 1]) for (const z of [-d * 0.3, 0, d * 0.3]) B(s * (w / 2 + 0.03), H * 0.45, z, 0.16, H * 0.9, 0.4, trim);
     for (const s of [-1, 1]) for (let i = 0; i < 3; i++) sWin(s, s * w / 2, H * 0.58, -d * 0.3 + i * d * 0.3, 0.5, 1.15, glassHex(10 + i));
 
@@ -860,6 +952,7 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     door(0.3, 0.34, ez + 0.22, 0.42, 0.8, doorC);
     B(0, 0.2, zf + 0.6, 2.1, 0.28, 0.8, trim);
     steps(0, zf + 0.98, 0.34, 3, 1.9, trim);
+    contactFront(0, 0.34 + 0.10, ez + 0.226, 1.0, 0.10, shade(wall, -0.42), wall, wallSurf);
     B(0, fh + 1.0, ez + 0.06, ew * 0.8, 0.2, 0.12, trim);
     B(0, H + 0.06, 0, w + 0.08, 0.12, d + 0.08, roofA);
     B(0, H + 0.17, zf + 0.1, w + 0.28, 0.2, 0.24, trim);
@@ -892,6 +985,26 @@ export function addChicagoHouse(m, item, era, style, w, d, fh, H, r, seed) {
   // their eave gutters in hipRoof/gable. No extra draw call or light.
   if (style.realistic) {
     const surf = chicagoWallSurf(era);
+    // Thin soft contact line where the eave and gutter meet the wall. The
+    // photo facade already carries its own eave, so only its sides get one.
+    const useFacade = era.id === 'chi_bungalow' && era.houseType === 'bungalow';
+    const sideSurf = useFacade ? 8 : surf;
+    if (surf === 1 || surf === 2 || surf === 4 || sideSurf === 8) {
+      const wall = era.wall;
+      const dark = shade(wall, -0.45);
+      const prev = m.realSurf;
+      if (!useFacade) {
+        m.realSurf = surf;
+        m.quad([-w / 2, H - 0.12, d / 2 + 0.006], [w / 2, H - 0.12, d / 2 + 0.006], [w / 2, H - 0.02, d / 2 + 0.006], [-w / 2, H - 0.02, d / 2 + 0.006], wall, undefined, dark);
+      }
+      m.realSurf = sideSurf;
+      for (const s of [-1, 1]) {
+        const x = s * (w / 2 + 0.006);
+        if (s > 0) m.quad([x, H - 0.12, d / 2], [x, H - 0.12, -d / 2], [x, H - 0.02, -d / 2], [x, H - 0.02, d / 2], wall, undefined, dark);
+        else m.quad([x, H - 0.12, -d / 2], [x, H - 0.12, d / 2], [x, H - 0.02, d / 2], [x, H - 0.02, -d / 2], wall, undefined, dark);
+      }
+      m.realSurf = prev;
+    }
     if (surf === 1 || surf === 2) {
       const gc = '#3f4445';
       const flat = era.houseType === 'twflat' || era.houseType === 'greystone' || era.houseType === 'store' || era.houseType === 'school';

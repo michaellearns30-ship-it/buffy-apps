@@ -183,8 +183,9 @@ export const ART = {
   // Real brick and stone in neutral daylight. Less fog, natural wall hues,
   // extra trim, gutters, shingle rows and window frames in geometry and shader.
   realistic: {
-    sky: '#c7d5dd',
-    fog: '#c7d5dd', fogNear: 38, fogFar: 120,
+    sky: '#d7e2e6',
+    skyTop: '#8fb3cc',
+    fog: '#d7e2e6', fogNear: 38, fogFar: 120,
     sun: '#fff4e0', sunI: 1.25,
     ambientSky: '#e8f1f6', ambientGround: '#8b8d7d', ambientI: 1.08,
     ground: ['#000000', '#7d9860', '#858782', '#c2beb1', '#987f63', '#587f94', '#8aa16d'],

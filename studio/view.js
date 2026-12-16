@@ -244,7 +244,16 @@ void main() {
         base = mix(base, vec3(0.64, 0.64, 0.61), kerb * 0.9);
         base *= 1.0 - seam * 0.22;
       }
-      if (rl > 0.5) {
+      if (rl > 8.5) {
+        // stop line at one corner: solid pale bar across the top of the cell
+        float line = 1.0 - smoothstep(0.40, 0.48, cf.y);
+        base = mix(base, vec3(0.86, 0.84, 0.74), line * 0.85);
+      } else if (rl > 6.5) {
+        // solid pale edge line: 7 = east edge (cf.x 0.2), 8 = west edge (0.8)
+        float ex = rl < 7.5 ? 0.2 : 0.8;
+        float line = 1.0 - smoothstep(0.08, 0.16, abs(cf.x - ex));
+        base = mix(base, vec3(0.86, 0.84, 0.74), line * 0.85);
+      } else if (rl > 0.5) {
         float d = 1.0, along = 0.0;
         if (rl < 1.5) { d = abs(cf.x - 0.5); along = vGPos.y; }
         else if (rl < 2.5) { d = cf.x; along = vGPos.y; }
@@ -516,6 +525,24 @@ export class View {
     this.styleRing.frustumCulled = false;
     this.scene.add(this.styleRing);
 
+    // Realistic sky: one cheap dome with a horizon-to-zenith gradient. It is
+    // hidden in every other style, so their flat sky stays exactly as it was.
+    const skyGeo = new THREE.SphereGeometry(140, 16, 8);
+    const skyMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uHorizon: { value: new THREE.Color('#d7e2e6') },
+        uZenith: { value: new THREE.Color('#8fb3cc') },
+      },
+      vertexShader: 'varying vec3 vSkyDir; void main() { vSkyDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec3 uHorizon; uniform vec3 uZenith; varying vec3 vSkyDir; void main() { float h = clamp(vSkyDir.y, 0.0, 1.0); vec3 c = mix(uHorizon, uZenith, smoothstep(0.0, 0.55, h)); gl_FragColor = vec4(c, 1.0); }',
+      side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
+    });
+    this.skyDome = new THREE.Mesh(skyGeo, skyMat);
+    this.skyDome.renderOrder = 1000;
+    this.skyDome.frustumCulled = false;
+    this.skyDome.visible = false;
+    this.scene.add(this.skyDome);
+
     // Every loaded tile has its own ground plane, its own small textures and
     // its own solid mesh. A change in one tile never rebuilds the others, and a
     // tile that scrolls away gives its memory back.
@@ -577,6 +604,14 @@ export class View {
     const scene = this.scene;
     scene.background = new THREE.Color(s.sky);
     scene.fog = new THREE.Fog(s.fog, s.fogNear, s.fogFar);
+    if (this.skyDome) {
+      const real = key === 'realistic';
+      this.skyDome.visible = real;
+      if (real) {
+        this.skyDome.material.uniforms.uHorizon.value.set(s.sky);
+        this.skyDome.material.uniforms.uZenith.value.set(s.skyTop || '#8fb3cc');
+      }
+    }
     this.hemi.color = new THREE.Color(s.ambientSky);
     this.hemi.groundColor = new THREE.Color(s.ambientGround);
     this.hemi.intensity = s.ambientI;
@@ -1127,12 +1162,15 @@ uniform float uTexOn;
     float lift = clamp((vWPos.y - 0.15) * 0.7, 0.0, 1.0);
     gl_FragColor.rgb += vec3(0.13, 0.16, 0.18) * band * 0.65 + vec3(0.03, 0.04, 0.05) * lift;
   }
-  // damp and dirt strip at the foot of every upright wall, plinth and post
+  // damp and dirt strip at the foot of every upright wall, plinth and post,
+  // plus a short darker contact band where the wall meets the ground
   if (ra < 0.24 && !glass) {
     float damp = clamp(1.0 - vWPos.y / 0.42, 0.0, 1.0);
     damp = damp * damp * (0.78 + 0.22 * sin(vWPos.x * 5.3 + vWPos.z * 4.1));
-    gl_FragColor.rgb *= 1.0 - damp * 0.40;
+    gl_FragColor.rgb *= 1.0 - damp * 0.34;
     gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(0.84, 0.82, 0.73), damp * 0.60);
+    float contact = 1.0 - smoothstep(0.0, 0.11, vWPos.y);
+    gl_FragColor.rgb *= 1.0 - contact * 0.26;
   }
   gl_FragColor.rgb *= 0.97 + clamp(rN.y, 0.0, 1.0) * 0.055;
   #include <fog_fragment>`,
@@ -1404,6 +1442,19 @@ uniform float uTexOn;
         }
       }
     }
+    // Realistic main road: a low raised kerb strip along the straight segment
+    // at the test view. The pale edge lines and stop line are drawn by the
+    // ground shader from the lane mask, so they add no triangles.
+    if (style.realistic) {
+      const prev = m.realSurf;
+      m.realSurf = 0;
+      if (tile.tx === 1 && tile.tz === 1) {
+        m.box(33.75, 0.03, 79.875, 0.10, 0.06, 7.75, '#8f918c');
+      } else if (tile.tx === 0 && tile.tz === 1) {
+        m.box(29.25, 0.03, 79.875, 0.10, 0.06, 7.75, '#8f918c');
+      }
+      m.realSurf = prev;
+    }
     tv.far = far;
     for (const mesh of tv.solids || []) { this.scene.remove(mesh); mesh.geometry.dispose(); }
     for (const mesh of tv.outlines || []) { this.scene.remove(mesh); mesh.geometry.dispose(); }
@@ -1440,6 +1491,8 @@ uniform float uTexOn;
       if (s.neon) neonGlow = true;
       if (s.realistic) realShadows = true;
     }
+    tv.winFrames = 0;
+    for (const mesh of groups.values()) tv.winFrames += mesh.winFrames || 0;
     if (paperShadows) this.stampPaperShadows(tile, tv);
     if (neonGlow) this.stampNeonGlow(tile, tv, 'neon');
     if (realShadows) this.stampRealShadows(tile, tv);
@@ -1652,6 +1705,14 @@ uniform float uTexOn;
           else if (Math.abs(cz + 1 - c) < 0.25) d[o] = 6;
         }
       }
+    }
+    // Main road at x ~ 32: pale edge lines along the straight kerb segment and
+    // one stop line at the south-east corner of the intersection.
+    if (tile.tx === 1 && tile.tz === 1) {
+      for (let cz = 157; cz <= 206; cz++) d[(cz * N + 6) * 2 + 1] = 7;
+      for (let cx = 0; cx <= 6; cx++) d[(128 * N + cx) * 2 + 1] = 9;
+    } else if (tile.tx === 0 && tile.tz === 1) {
+      for (let cz = 175; cz <= 220; cz++) d[(cz * N + 245) * 2 + 1] = 8;
     }
     tv.idTex.needsUpdate = true;
   }
@@ -2325,6 +2386,7 @@ void main() {
       this.styleRing.visible = false;
     }
     this.updateCamera();
+    if (this.skyDome.visible) this.skyDome.position.copy(this.camera.position);
     // the shadow catcher follows the camera, one tile at a time
     this.shadowCatcher.position.set(Math.round(this.target.x / WORLD) * WORLD, 0.012, Math.round(this.target.z / WORLD) * WORLD);
     this.renderer.render(this.scene, this.camera);

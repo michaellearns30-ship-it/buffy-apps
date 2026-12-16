@@ -46,6 +46,7 @@ export class Mesh {
     this.realistic = !!style.realistic;
     this.realMats = [];
     this.realSurf = 0;
+    this.winFrames = 0;
   }
   origin(x, y, z, yaw) { this.ox = x; this.oy = y; this.oz = z; this.yaw = yaw || 0; return this; }
   _w(p) {
@@ -55,8 +56,9 @@ export class Mesh {
     let z = p[0] * s + p[2] * c + this.oz;
     return [x, y, z];
   }
-  // a,b,c,d counter-clockwise seen from outside
-  quad(a, b, c, d, hex, center) {
+  // a,b,c,d counter-clockwise seen from outside. Optional hex2 makes a
+  // vertical gradient: hex at the lowest corner, hex2 at the highest.
+  quad(a, b, c, d, hex, center, hex2) {
     const A = this._w(a), B = this._w(b), C = this._w(c), D = this._w(d);
     const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2];
     const vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
@@ -74,6 +76,12 @@ export class Mesh {
     if (len < 1e-6) { nx = 0; ny = 1; nz = 0; len = 1; }
     nx /= len; ny /= len; nz /= len;
     const rgb = col(hex, this.styleKey);
+    const rgb2 = hex2 ? col(hex2, this.styleKey) : null;
+    let qMinY = 0, qMaxY = 1;
+    if (rgb2) {
+      const ys = [a[1], b[1], c[1], d[1]];
+      qMinY = Math.min(...ys); qMaxY = Math.max(...ys);
+    }
     // pixel look: one flat tone per face, no lighting gradient at all
     let f = 1;
     if (this.faceShade) {
@@ -106,7 +114,12 @@ export class Mesh {
       const L = [a, b, c, d][vi];
       this.pos.push(P[0], P[1], P[2]);
       this.nor.push(nx, ny, nz);
-      this.col.push(rgb[0] * f, rgb[1] * f, rgb[2] * f);
+      if (rgb2) {
+        const t = qMaxY > qMinY ? (L[1] - qMinY) / (qMaxY - qMinY) : 0;
+        this.col.push((rgb[0] * (1 - t) + rgb2[0] * t) * f, (rgb[1] * (1 - t) + rgb2[1] * t) * f, (rgb[2] * (1 - t) + rgb2[2] * t) * f);
+      } else {
+        this.col.push(rgb[0] * f, rgb[1] * f, rgb[2] * f);
+      }
       if (isFacade) {
         const fu = fMaxX > fMinX ? (L[0] - fMinX) / (fMaxX - fMinX) : 0;
         const fv = fMaxY > fMinY ? (L[1] - fMinY) / (fMaxY - fMinY) : 0;

@@ -1599,6 +1599,7 @@ window.studio = {
   },
   exportOBJ: () => view.exportOBJ(world).text,
   exportJSON: () => JSON.stringify(world.toJSON()),
+  winFrames: () => [...view.tileViews.values()].reduce((n, tv) => n + (tv.winFrames || 0), 0),
   applyEra: (id) => { if (winEdit) exitWindowEdit(); world.beginStroke(); world.applyEra(id); world.endStroke(); view.dirty = true; },
   chooseLook,
   styleAction: (act, key) => applyStyleAction(act, key),
