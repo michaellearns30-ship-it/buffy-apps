@@ -2,7 +2,7 @@
 // painted straight from the world grid. No post-processing, no second camera.
 
 import * as THREE from './vendor/three.module.js';
-import { ART, styleColour, hexToRgb01 } from './art.js';
+import { ART, styleColour, hexToRgb01, normalizeStyleKey } from './art.js';
 import { Mesh, addBuilding, addTree, addBush, addRock, addLamp, addBench, addWallSegment, addBridge, addSnow, fenceLayout, addFencePost, addFencePanel, TREE_FORMS, TREE_SIZE } from './shapes.js';
 import { bridgeLayout } from './bridge.js';
 import { addCar, addPlatform, addTrack } from './chicago.js';
@@ -163,6 +163,48 @@ void main() {
     base += vec3(0.30, 0.40, 0.52) * ring * 0.55;
     if (edge) base *= 0.88;
     col = base;
+  } else if (uStyle == 7) {
+    // realistic: muted grain, soft worn patches, a quiet dark edge
+    vec3 base = surface(cls(id));
+    float grain = hash(floor(uv * 260.0)) * 0.075 + hash(floor(uv * 43.0)) * 0.045;
+    base *= 0.94 + grain;
+    float worn = sin(uv.x * 8.0 + sin(uv.y * 6.0)) * 0.5 + 0.5;
+    base = mix(base, base * 1.06, smoothstep(0.55, 0.9, worn) * 0.35);
+    if (id > 4.5 && id < 5.5) {
+      float w = sin((uv.x + uv.y) * 22.0 + uTime * 0.6) * 0.5 + 0.5;
+      base *= 0.94 + w * 0.08;
+    }
+    if (edge) base *= 0.9;
+    col = base;
+  } else if (uStyle == 8) {
+    // lego: bright plastic baseplate with a grid of round studs
+    vec3 base = surface(cls(id));
+    base *= 0.98;
+    if (id > 4.5 && id < 5.5) {
+      float w = step(0.5, fract((uv.x + uv.y) * 8.0 + uTime * 0.3));
+      base = mix(base, base * 0.86, w);
+    } else {
+      vec2 sp = fract(uv * 64.0 / 0.4) - 0.5;
+      float sd = length(sp);
+      float stud = 1.0 - smoothstep(0.24, 0.29, sd);
+      float ring = smoothstep(0.22, 0.28, sd) * (1.0 - smoothstep(0.3, 0.36, sd));
+      base *= 0.94;
+      base += vec3(0.14) * stud;
+      base *= 1.0 - ring * 0.22;
+    }
+    if (edge) base *= 0.9;
+    col = base;
+  } else if (uStyle == 9) {
+    // anime: clean flat colour with a thin ink outline at every edge
+    if (edge) col = mix(col, vec3(0.06, 0.08, 0.12), 0.82);
+    if (id > 1.5 && id < 3.5) {
+      float band = smoothstep(0.485, 0.5, abs(fract(uv.x * 2.0) - 0.5));
+      col *= 1.0 - band * 0.05;
+    }
+    if (id > 4.5 && id < 5.5) {
+      float w = sin((uv.x + uv.y) * 24.0 + uTime * 0.7) * 0.5 + 0.5;
+      col *= 0.94 + w * 0.1;
+    }
   } else {
     // clay: warm matte ground with gentle lumps, soft shadow blobs where a
     // piece meets the ground, and a smooth flat blue for water
@@ -203,9 +245,9 @@ void main() {
   if (uBakeOn > 0.5) {
     vec3 bk = texture2D(uBake, uv).rgb;
     col = mix(col, col * vec3(0.56, 0.65, 0.82) + vec3(0.018, 0.026, 0.044), bk.r);
-    if (uStyle == 3 || uStyle == 4 || uStyle == 6) {
-      // pale styles (paper, low-poly, clay): tint toward warm amber instead of
-      // adding, so a lamp pool stays a soft glow and does not wash out to white
+    if (uStyle == 3 || uStyle == 4 || uStyle == 6 || uStyle == 9) {
+      // pale styles (paper, low-poly, clay, anime): tint toward warm amber
+      // instead of adding, so a lamp pool stays a soft glow
       col = mix(col, col * vec3(1.06, 0.93, 0.72) + vec3(0.10, 0.05, 0.0), bk.g * 0.9);
     } else {
       col += vec3(1.0, 0.76, 0.46) * bk.g * 0.85;
@@ -302,9 +344,12 @@ function flowerGeometry() {
 export class View {
   constructor(canvas) {
     this.canvas = canvas;
-    this.styleKey = 'greywater';
-    this.style = ART.greywater;
+    this.styleKey = 'chicago';
+    this.style = ART.chicago;
     this.shadows = true;
+    this.solidMats = new Map();
+    this.outlineMats = new Map();
+    this.styleSel = null;
     this.time = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -364,6 +409,17 @@ export class View {
     this.takenRing.frustumCulled = false;
     this.scene.add(this.takenRing);
 
+    // a single soft ring under the piece picked with the Style tool
+    const selGeo = new THREE.RingGeometry(2.3, 2.55, 44);
+    selGeo.rotateX(-Math.PI / 2);
+    this.styleRing = new THREE.Mesh(selGeo, new THREE.MeshBasicMaterial({
+      color: 0xffd08a, transparent: true, opacity: 0.92, depthTest: false, depthWrite: false, fog: false, side: THREE.DoubleSide,
+    }));
+    this.styleRing.renderOrder = 19;
+    this.styleRing.visible = false;
+    this.styleRing.frustumCulled = false;
+    this.scene.add(this.styleRing);
+
     // Every loaded tile has its own ground plane, its own small textures and
     // its own solid mesh. A change in one tile never rebuilds the others, and a
     // tile that scrolls away gives its memory back.
@@ -398,7 +454,7 @@ export class View {
     this.walkElMax = 1.05;
     this.playerMeshes = [];
 
-    this.setStyle('greywater');
+    this.setStyle('chicago');
     this.resize();
   }
 
@@ -417,8 +473,9 @@ export class View {
   }
 
   setStyle(key) {
+    key = normalizeStyleKey(key);
     this.styleKey = key;
-    this.style = ART[key];
+    this.style = ART[key] || ART.chicago;
     const s = this.style;
     const scene = this.scene;
     scene.background = new THREE.Color(s.sky);
@@ -431,10 +488,11 @@ export class View {
     this.updateStyleUniforms();
     // every loaded tile is drawn again in the new style
     this.dirty = true;
-    this.shadowCatcher.material.opacity = key === 'greywater' ? 0.3 : 0;
-    this.shadowCatcher.visible = key === 'greywater';
+    const soft = key === 'chicago' || key === 'greywater' || key === 'realistic';
+    this.shadowCatcher.material.opacity = key === 'realistic' ? 0.2 : soft ? 0.3 : 0;
+    this.shadowCatcher.visible = soft;
     this.fill.color = new THREE.Color(s.ambientSky);
-    this.fill.intensity = key === 'greywater' ? 0.16 : 0.25;
+    this.fill.intensity = key === 'chicago' || key === 'greywater' ? 0.16 : key === 'realistic' ? 0.36 : 0.25;
     // the far tree pictures and mesh belong to one art style
     if (this.farMesh) {
       this.scene.remove(this.farMesh);
@@ -448,16 +506,24 @@ export class View {
     this.styleVersion = (this.styleVersion || 0) + 1;
   }
 
-  styleIndex() {
-    const k = this.styleKey;
-    return k === 'greywater' ? 0 : k === 'cartoon' ? 1 : k === 'pixel' ? 2 : k === 'paper' ? 3 : k === 'lowpoly' ? 4 : k === 'neon' ? 5 : 6;
+  styleIndex(key) {
+    const k = key || this.styleKey;
+    return k === 'greywater' || k === 'chicago' ? 0
+      : k === 'cartoon' ? 1
+      : k === 'pixel' || k === 'minecraft' ? 2
+      : k === 'paper' ? 3
+      : k === 'lowpoly' ? 4
+      : k === 'neon' ? 5
+      : k === 'clay' ? 6
+      : k === 'realistic' ? 7
+      : k === 'lego' ? 8
+      : k === 'anime' ? 9 : 0;
   }
 
-  // The ground uniforms every tile shares. The value objects are made once and
-  // then changed in place, so every tile material sees a style change at once.
-  makeStyleUniforms() {
-    const s = this.style;
-    return {
+  // Fresh uniform values for one tile, so each tile can draw in its own look.
+  makeStyleUniformValues(styleKey) {
+    const s = ART[styleKey] || ART.chicago;
+    const u = {
       uShadeOn: { value: 0 },
       uShadowCol: { value: new THREE.Color('#a89b86') },
       uN: { value: N },
@@ -474,31 +540,42 @@ export class View {
       uFogNear: { value: s.fogNear },
       uFogFar: { value: s.fogFar },
     };
+    this.applyStyleUniformValues(u, styleKey);
+    return u;
   }
 
-  updateStyleUniforms() {
-    const s = this.style, u = this.styleUniforms;
-    u.uStyle.value = this.styleIndex();
+  applyStyleUniformValues(u, styleKey) {
+    const s = ART[styleKey] || ART.chicago;
+    u.uStyle.value = this.styleIndex(styleKey);
     u.uShadeOn.value = s.paper ? 1 : s.lowpoly ? 0.85 : s.clay ? 0.7 : 0;
     if (s.paperShadow || s.lowShadow || s.clayShadow) u.uShadowCol.value.set(s.paperShadow || s.lowShadow || s.clayShadow);
     u.uWet.value = s.wet;
-    u.uFogColor.value.set(s.fog);
-    u.uFogNear.value = s.fogNear;
-    u.uFogFar.value = s.fogFar;
+    // fog and sky follow the map default so tile edges blend into one scene
+    u.uFogColor.value.set(this.style.fog);
+    u.uFogNear.value = this.style.fogNear;
+    u.uFogFar.value = this.style.fogFar;
     ['g1', 'g2', 'g3', 'g4', 'g5', 'g6'].forEach((k, i) => {
-      u[k].value.set(styleColour(s.ground[i + 1], this.styleKey));
+      u[k].value.set(styleColour(s.ground[i + 1], styleKey));
     });
   }
 
+  makeStyleUniforms() {
+    return this.makeStyleUniformValues(this.styleKey);
+  }
+
+  updateStyleUniforms() {
+    this.applyStyleUniformValues(this.styleUniforms, this.styleKey);
+  }
+
   applyShadows() {
-    // one shadow light, greywater only; the other styles stay flat
-    const on = this.shadows && this.styleKey === 'greywater';
+    // one shadow light: Chicago, Realistic and the old Greywater look only
+    const on = this.shadows && (this.styleKey === 'greywater' || this.styleKey === 'chicago' || this.styleKey === 'realistic');
     this.sun.castShadow = on;
     this.renderer.shadowMap.enabled = on;
     for (const tv of this.tileViews.values()) {
-      if (tv.solid) {
-        tv.solid.castShadow = on;
-        tv.solid.receiveShadow = on;
+      for (const mesh of tv.solids || []) {
+        mesh.castShadow = on;
+        mesh.receiveShadow = on;
       }
     }
     for (const m of this.playerMeshes) {
@@ -513,7 +590,6 @@ export class View {
   toggleShadows() {
     this.shadows = !this.shadows;
     this.applyShadows();
-    for (const tv of this.tileViews.values()) if (tv.solid) tv.solid.material.needsUpdate = true;
     return this.shadows;
   }
 
@@ -552,10 +628,11 @@ export class View {
   // Paper: one flat tone per face, no lighting at all, and a thin light line
   // along the cut edge of every piece. The line is 5 cm wide in the world and
   // it is the same shader pass, so it costs a few sums per pixel.
-  paperPatch(mat) {
+  paperPatch(mat, styleDef) {
     const wind = this.windUniform;
-    const edgeCol = new THREE.Color(this.style.paperEdge || '#f8f3e8');
-    const edgeW = this.style.paperEdgeWidth || 0.05;
+    const sd = styleDef || this.style;
+    const edgeCol = new THREE.Color(sd.paperEdge || '#f8f3e8');
+    const edgeW = sd.paperEdgeWidth || 0.05;
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWind = wind;
       shader.uniforms.uEdgeCol = { value: edgeCol };
@@ -584,10 +661,11 @@ export class View {
   // Neon: a thin bright rim on every silhouette, so a dark shape still reads
   // against the sky, and a warm lift on the top faces, like lamp light. Both
   // are a few sums per pixel in the same pass.
-  neonPatch(mat) {
+  neonPatch(mat, styleDef) {
     const wind = this.windUniform;
-    const rimCol = new THREE.Color(this.style.neonRim || '#8fd8ff');
-    const topCol = new THREE.Color(this.style.neonTop || '#ffcf8a');
+    const sd = styleDef || this.style;
+    const rimCol = new THREE.Color(sd.neonRim || '#8fd8ff');
+    const topCol = new THREE.Color(sd.neonTop || '#ffcf8a');
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWind = wind;
       shader.uniforms.uRimCol = { value: rimCol };
@@ -654,16 +732,162 @@ float cNoise(vec2 p) {
     return mat;
   }
 
-  solidMaterial() {
-    const s = this.style;
-    if (s.clay) return this.clayPatch(new THREE.MeshLambertMaterial({ vertexColors: true }));
-    if (s.paper) return this.paperPatch(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
-    if (s.neon) return this.neonPatch(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
+  // Lego bricks: bright plastic with brick courses and round studs on every
+  // wall. All procedural in the same pass; no extra geometry or draw call.
+  legoPatch(mat) {
+    const wind = this.windUniform;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWind = wind;
+      shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+  if (sway > 0.0) {
+    float ph = position.x * 0.45 + position.z * 0.32;
+    transformed.x += sin(uWind * 1.35 + ph) * sway;
+    transformed.z += cos(uWind * 1.05 + ph * 1.3) * sway * 0.6;
+  }
+  vWN = normalize(mat3(modelMatrix) * normal);
+  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+      shader.fragmentShader = `varying vec3 vWPos;
+varying vec3 vWN;
+` + shader.fragmentShader.replace(
+        '#include <fog_fragment>',
+        `vec3 lN = normalize(vWN);
+  if (abs(lN.y) < 0.5) {
+    vec2 lp = vec2(abs(lN.x) > 0.5 ? vWPos.z : vWPos.x, vWPos.y);
+    vec2 bs = vec2(0.56, 0.28);
+    float row = floor(lp.y / bs.y);
+    lp.x += mod(row, 2.0) * bs.x * 0.5;
+    vec2 lf = fract(lp / bs);
+    float jy = 1.0 - smoothstep(0.0, 0.075, min(lf.y, 1.0 - lf.y));
+    float jx = 1.0 - smoothstep(0.0, 0.06, min(lf.x, 1.0 - lf.x));
+    gl_FragColor.rgb *= 1.0 - max(jy, jx) * 0.34;
+    vec2 sc = vec2((lf.x - 0.5) * bs.x, (lf.y - 0.5) * bs.y);
+    float sd = length(sc);
+    float stud = 1.0 - smoothstep(0.075, 0.098, sd);
+    float ring = smoothstep(0.07, 0.092, sd) * (1.0 - smoothstep(0.10, 0.125, sd));
+    float lift = 0.55 + 0.45 * clamp(dot(lN, normalize(vec3(0.35, 0.8, 0.45))), 0.0, 1.0);
+    gl_FragColor.rgb += vec3(0.24) * stud * lift;
+    gl_FragColor.rgb *= 1.0 - ring * 0.30;
+  } else if (lN.y > 0.55) {
+    gl_FragColor.rgb *= 1.06;
+  }
+  #include <fog_fragment>`,
+      );
+    };
+    mat.customProgramCacheKey = () => 'legoPlastic';
+    return mat;
+  }
+
+  // Minecraft blocks: a 0.25-unit pixel pattern with hard pixel lines and a
+  // small stepped tone change on every face, then posterized to block colours.
+  minecraftPatch(mat) {
+    const wind = this.windUniform;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWind = wind;
+      shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+  if (sway > 0.0) {
+    float ph = position.x * 0.45 + position.z * 0.32;
+    transformed.x += sin(uWind * 1.35 + ph) * sway;
+    transformed.z += cos(uWind * 1.05 + ph * 1.3) * sway * 0.6;
+  }
+  vWN = normalize(mat3(modelMatrix) * normal);
+  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+      shader.fragmentShader = `varying vec3 vWPos;
+varying vec3 vWN;
+` + shader.fragmentShader.replace(
+        '#include <fog_fragment>',
+        `vec3 mN = normalize(vWN);
+  vec2 muv;
+  if (abs(mN.x) > 0.5) muv = vec2(vWPos.z, vWPos.y);
+  else if (abs(mN.z) > 0.5) muv = vec2(vWPos.x, vWPos.y);
+  else muv = vWPos.xz;
+  vec2 mcell = floor(muv / 0.25);
+  vec2 mf = fract(muv / 0.25);
+  float mh = fract(sin(dot(mcell, vec2(12.9898, 78.233))) * 43758.5453);
+  gl_FragColor.rgb *= 0.84 + floor(mh * 4.0) * 0.055;
+  float mg = max(step(0.9, mf.x), step(0.9, mf.y)) * 0.13;
+  gl_FragColor.rgb *= 1.0 - mg;
+  gl_FragColor.rgb = floor(gl_FragColor.rgb * 5.0 + 0.5) / 5.0;
+  #include <fog_fragment>`,
+      );
+    };
+    mat.customProgramCacheKey = () => 'minecraftPixel';
+    return mat;
+  }
+
+  // Realistic: fine stone/brick grain and a soft top lift under Lambert light.
+  realisticPatch(mat) {
+    const wind = this.windUniform;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWind = wind;
+      shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+  if (sway > 0.0) {
+    float ph = position.x * 0.45 + position.z * 0.32;
+    transformed.x += sin(uWind * 1.35 + ph) * sway;
+    transformed.z += cos(uWind * 1.05 + ph * 1.3) * sway * 0.6;
+  }
+  vWN = normalize(mat3(modelMatrix) * normal);
+  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+      shader.fragmentShader = `varying vec3 vWPos;
+varying vec3 vWN;
+` + shader.fragmentShader.replace(
+        '#include <fog_fragment>',
+        `vec3 rN = normalize(vWN);
+  vec2 ruv = abs(rN.x) > 0.5 ? vec2(vWPos.z, vWPos.y) : (abs(rN.z) > 0.5 ? vec2(vWPos.x, vWPos.y) : vWPos.xz);
+  float rn = fract(sin(dot(floor(ruv * 12.0), vec2(12.9898, 78.233))) * 43758.5453);
+  float rm = sin(ruv.x * 2.7 + sin(ruv.y * 1.9) * 1.4) * 0.5 + 0.5;
+  gl_FragColor.rgb *= 0.95 + rn * 0.06 + rm * 0.035;
+  if (abs(rN.y) < 0.5) {
+    vec2 bp = vec2(abs(rN.x) > 0.5 ? vWPos.z : vWPos.x, vWPos.y);
+    float row = floor(bp.y / 0.36);
+    bp.x += mod(row, 2.0) * 0.27;
+    vec2 bf = fract(bp / vec2(0.54, 0.36));
+    float my = 1.0 - smoothstep(0.0, 0.055, min(bf.y, 1.0 - bf.y));
+    float mx = 1.0 - smoothstep(0.0, 0.04, min(bf.x, 1.0 - bf.x));
+    float bh = fract(sin(dot(vec2(floor(bp.x / 0.54), row), vec2(12.9, 78.2))) * 43758.5453);
+    gl_FragColor.rgb *= (0.93 + bh * 0.09) * (1.0 - max(my, mx) * 0.16);
+  }
+  gl_FragColor.rgb *= 0.97 + clamp(rN.y, 0.0, 1.0) * 0.06;
+  #include <fog_fragment>`,
+      );
+    };
+    mat.customProgramCacheKey = () => 'realisticGrain';
+    return mat;
+  }
+
+  solidMaterialFor(key) {
+    if (this.solidMats.has(key)) return this.solidMats.get(key);
+    const s = ART[key] || ART.chicago;
+    let mat;
+    if (s.clay) mat = this.clayPatch(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    else if (s.paper) mat = this.paperPatch(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }), s);
+    else if (s.neon) mat = this.neonPatch(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }), s);
     // low-poly: one sun, flat shading, so every triangle is one flat tone and
     // no face is smooth. Lambert has no shine at all.
-    if (s.lowpoly) return this.windPatch(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    if (s.flat || s.blocky) return this.windPatch(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
-    return this.windPatch(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: false }));
+    else if (s.lowpoly) mat = this.windPatch(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    else if (s.lego) mat = this.legoPatch(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    else if (s.minecraft) mat = this.minecraftPatch(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
+    else if (s.realistic) mat = this.realisticPatch(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    else if (s.flat || s.blocky) mat = this.windPatch(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
+    else mat = this.windPatch(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: false }));
+    this.solidMats.set(key, mat);
+    return mat;
+  }
+
+  outlineMaterialFor(key) {
+    if (this.outlineMats.has(key)) return this.outlineMats.get(key);
+    const s = ART[key] || ART.chicago;
+    const mat = this.windPatch(new THREE.MeshBasicMaterial({ color: new THREE.Color(s.outlineCol || '#1b2228'), side: THREE.BackSide, fog: true }));
+    this.outlineMats.set(key, mat);
+    return mat;
   }
 
   // Bake one soft shadow blob under each object of one tile. Cheap: only runs
@@ -709,7 +933,7 @@ float cNoise(vec2 p) {
   // Neon: bake the painted light on the ground once per world. Lamp pools are
   // warm and round; each sign throws a long soft streak down the road in its own
   // colour. One texture fetch in the ground shader, nothing per frame.
-  stampNeonGlow(tile, tv) {
+  stampNeonGlow(tile, tv, styleKey) {
     const d = tv.glowData;
     const per = N / WORLD;
     d.fill(0);
@@ -732,7 +956,7 @@ float cNoise(vec2 p) {
         }
       }
     };
-    const signs = this.style.neonSigns || ['#ff3fa4', '#39e6ff', '#ffb43f'];
+    const signs = (ART[styleKey] || this.style).neonSigns || ['#ff3fa4', '#39e6ff', '#ffb43f'];
     for (const it of tile.items) {
       if (it.kind === 'lamp') add(it.x, it.z, 2.6, 2.6, '#ffc27a', 0.95);
       else if (it.kind === 'platform') add(it.x, it.z, 2.2, 2.8, '#ffc27a', 0.55);
@@ -744,10 +968,18 @@ float cNoise(vec2 p) {
     tv.glowTex.needsUpdate = true;
   }
 
-  // Build the one merged mesh of one tile: its objects and its walls.
+  // Build the merged meshes of one tile: its objects and its walls. A normal
+  // tile has one look, so it stays one mesh and one draw call. Only a tile that
+  // holds pieces with different looks is split by look.
   buildTileSolids(tv, tile) {
-    const style = this.style;
-    const m = new Mesh(style, this.styleKey);
+    const tileKey = tile.styleKey || this.styleKey;
+    const groups = new Map();
+    const group = (key) => {
+      const k = normalizeStyleKey(key);
+      let g = groups.get(k);
+      if (!g) { g = new Mesh(ART[k] || ART.chicago, k); groups.set(k, g); }
+      return g;
+    };
     // trees close to the camera are real shapes; farther ones are flat strips
     const nearDist = this.nearTrees || Math.max(12, this.dist * 1.35);
     const cp = this.camera.position;
@@ -761,29 +993,30 @@ float cNoise(vec2 p) {
       return (v >> 2) >= 16 ? (v & 3) : 0;
     };
     for (const it of tile.items) {
+      const sk = normalizeStyleKey(tile.itemStyleKey(it));
+      const style = ART[sk] || ART.chicago;
       const season = seasonOf(it);
       if (it.kind === 'build') {
         const sel = this.windowSel && this.windowSel.item === it ? this.windowSel.index : -1;
-        addBuilding(m, { ...it, eraDef: eraOf(it), season, _winSel: sel }, style);
-      }
-      else if (it.kind === 'tree') {
-        if (Math.hypot(it.x - cp.x, it.z - cp.z) > nearDist) far.push(it);
+        addBuilding(group(sk), { ...it, eraDef: eraOf(it), season, _winSel: sel }, style);
+      } else if (it.kind === 'tree') {
+        if (Math.hypot(it.x - cp.x, it.z - cp.z) > nearDist) far.push({ ...it, _style: sk });
         else {
+          const m = group(sk);
           addTree(m, { ...it, season }, style);
           if (season === 2) addSnow(m, it, style);
         }
-      } else if (it.kind === 'bush') addBush(m, { ...it, season }, style);
-      else if (it.kind === 'rock') addRock(m, it, style);
-      else if (it.kind === 'lamp') addLamp(m, it, style);
-      else if (it.kind === 'bench') addBench(m, it, style);
-      else if (it.kind === 'car') addCar(m, it, style);
-      else if (it.kind === 'platform') addPlatform(m, it, style);
-      else if (it.kind === 'track') addTrack(m, it, style);
+      } else if (it.kind === 'bush') addBush(group(sk), { ...it, season }, style);
+      else if (it.kind === 'rock') addRock(group(sk), it, style);
+      else if (it.kind === 'lamp') addLamp(group(sk), it, style);
+      else if (it.kind === 'bench') addBench(group(sk), it, style);
+      else if (it.kind === 'car') addCar(group(sk), it, style);
+      else if (it.kind === 'platform') addPlatform(group(sk), it, style);
+      else if (it.kind === 'track') addTrack(group(sk), it, style);
     }
-    // Walls: a band of wall cells across the wall is one strip. The first cell
-    // of the band draws it. Cells that belong to a bridge are left out here;
-    // the bridge is drawn once, by the tile that owns its first cell, so a
-    // span that crosses a tile edge still joins up.
+    // Walls, bridges and fences take the tile's own look.
+    const style = ART[tileKey] || ART.chicago;
+    const m = group(tileKey);
     const W = tile.walls;
     const bridge = bridgeLayout(tile.world, tile);
     const isBridgeCell = (cx, cz) => bridge.cells.has((tile.tx * N + cx) + ',' + (tile.tz * N + cz));
@@ -800,7 +1033,7 @@ float cNoise(vec2 p) {
       return [lo, hi];
     };
     for (const [key, w] of W) {
-      if (w.kind === 'fence') continue; // fences are built below, run by run
+      if (w.kind === 'fence') continue;
       const cx = key % N, cz = Math.floor(key / N);
       if (isBridgeCell(cx, cz)) continue;
       const [x, z] = tile.cellCenter(cx, cz);
@@ -812,11 +1045,6 @@ float cNoise(vec2 p) {
     for (const b of bridge.bridges) {
       if (b.owner === tile.tx + ',' + tile.tz) addBridge(m, b.cells, style);
     }
-    // Fences: a post at every fence cell and a panel between the cells of
-    // each run, so panels follow the drawn line and meet at each post. The
-    // cells of the eight tiles around this one are read too, so a run that
-    // crosses a tile edge joins up. The tile of the lower cell of a pair owns
-    // the panel, and a cell owns its own post, so each piece is drawn once.
     const world = tile.world;
     let fenceCells = null;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
@@ -842,47 +1070,61 @@ float cNoise(vec2 p) {
         }
       }
     }
-    tv.meshPos = m.pos;
-    tv.meshIdx = m.idx;
     tv.far = far;
-
-    if (tv.solid) {
-      this.scene.remove(tv.solid);
-      tv.solid.geometry.dispose();
-      tv.solid.material.dispose();
-      tv.solid = null;
-    }
-    if (tv.outline) {
-      this.scene.remove(tv.outline);
-      tv.outline.geometry.dispose();
-      tv.outline.material.dispose();
-      tv.outline = null;
-    }
-    if (m.pos.length) {
-      const g = this.geometryFrom(m.pos, m.nor, m.col, m.idx, m.sway, m.paperUV);
-      tv.solid = new THREE.Mesh(g, this.solidMaterial());
-      tv.solid.castShadow = this.shadows && this.styleKey === 'greywater';
-      tv.solid.receiveShadow = this.shadows && this.styleKey === 'greywater';
-      this.scene.add(tv.solid);
-      if (style.outline && m.oPos.length) {
+    for (const mesh of tv.solids || []) { this.scene.remove(mesh); mesh.geometry.dispose(); }
+    for (const mesh of tv.outlines || []) { this.scene.remove(mesh); mesh.geometry.dispose(); }
+    tv.solids = [];
+    tv.outlines = [];
+    tv.meshPos = [];
+    tv.meshIdx = [];
+    const shadowOn = this.shadows && (this.styleKey === 'chicago' || this.styleKey === 'greywater' || this.styleKey === 'realistic');
+    let paperShadows = false, neonGlow = false;
+    for (const [key, mesh] of groups) {
+      if (!mesh.pos.length) continue;
+      const s = ART[key] || ART.chicago;
+      const offset = tv.meshPos.length / 3;
+      for (let i = 0; i < mesh.pos.length; i++) tv.meshPos.push(mesh.pos[i]);
+      for (let i = 0; i < mesh.idx.length; i++) tv.meshIdx.push(mesh.idx[i] + offset);
+      const g = this.geometryFrom(mesh.pos, mesh.nor, mesh.col, mesh.idx, mesh.sway, mesh.paperUV);
+      const solid = new THREE.Mesh(g, this.solidMaterialFor(key));
+      solid.castShadow = shadowOn;
+      solid.receiveShadow = shadowOn;
+      this.scene.add(solid);
+      tv.solids.push(solid);
+      if (s.outline && mesh.oPos.length) {
         const og = new THREE.BufferGeometry();
-        og.setAttribute('position', new THREE.Float32BufferAttribute(m.oPos, 3));
-        og.setAttribute('sway', new THREE.Float32BufferAttribute(m.oSway, 1));
-        og.setIndex(new THREE.Uint32BufferAttribute(m.oIdx, 1));
+        og.setAttribute('position', new THREE.Float32BufferAttribute(mesh.oPos, 3));
+        og.setAttribute('sway', new THREE.Float32BufferAttribute(mesh.oSway, 1));
+        og.setIndex(new THREE.Uint32BufferAttribute(mesh.oIdx, 1));
         og.computeBoundingSphere();
-        tv.outline = new THREE.Mesh(og, this.windPatch(new THREE.MeshBasicMaterial({ color: new THREE.Color(style.outlineCol), side: THREE.BackSide, fog: true })));
-        tv.outline.renderOrder = -1;
-        this.scene.add(tv.outline);
+        const outline = new THREE.Mesh(og, this.outlineMaterialFor(key));
+        outline.renderOrder = -1;
+        this.scene.add(outline);
+        tv.outlines.push(outline);
       }
+      if (s.paper || s.lowpoly || s.clay) paperShadows = true;
+      if (s.neon) neonGlow = true;
     }
-    if (style.paper || style.lowpoly || style.clay) this.stampPaperShadows(tile, tv);
-    if (style.neon) this.stampNeonGlow(tile, tv);
+    if (paperShadows) this.stampPaperShadows(tile, tv);
+    if (neonGlow) this.stampNeonGlow(tile, tv, 'neon');
     tv.built = true;
   }
 
   // ---- tile views --------------------------------------------------------
+  tileStyleKey(tile) {
+    return normalizeStyleKey(tile && tile.styleKey ? tile.styleKey : this.styleKey);
+  }
+
+  applyTileStyle(tv, tile) {
+    const key = this.tileStyleKey(tile);
+    if (tv.tileStyle === key && tv.styleDefault === this.styleKey) return;
+    this.applyStyleUniformValues(tv.mat.uniforms, key);
+    tv.tileStyle = key;
+    tv.styleDefault = this.styleKey;
+  }
+
   makeTileMaterial(tv) {
-    const u = { ...this.styleUniforms };
+    const u = this.makeStyleUniformValues(this.tileStyleKey(tv.tile));
     u.uIds = { value: tv.idTex };
     u.uSeasonId = { value: tv.seasonIdTex };
     u.uSeasonAmt = { value: tv.seasonAmtTex };
@@ -923,8 +1165,10 @@ float cNoise(vec2 p) {
     tv.ground = new THREE.Mesh(groundGeometry(), tv.mat);
     tv.ground.position.set(tile.ox, 0, tile.oz);
     this.scene.add(tv.ground);
-    tv.solid = null;
-    tv.outline = null;
+    tv.solids = [];
+    tv.outlines = [];
+    tv.tileStyle = '';
+    tv.styleDefault = '';
     tv.far = [];
     tv.meshPos = null;
     tv.meshIdx = null;
@@ -941,8 +1185,10 @@ float cNoise(vec2 p) {
     // the compressed bake stays on the tile; its 256 x 256 pixels are made
     // again from it when the tile scrolls back into view, so memory is freed
     if (tv.tile && tv.tile.bake) tv.tile.bakeDecoded = undefined;
-    if (tv.solid) { this.scene.remove(tv.solid); tv.solid.geometry.dispose(); tv.solid.material.dispose(); }
-    if (tv.outline) { this.scene.remove(tv.outline); tv.outline.geometry.dispose(); tv.outline.material.dispose(); }
+    for (const mesh of tv.solids || []) { this.scene.remove(mesh); mesh.geometry.dispose(); }
+    for (const mesh of tv.outlines || []) { this.scene.remove(mesh); mesh.geometry.dispose(); }
+    tv.solids = [];
+    tv.outlines = [];
   }
 
   blankBakeTex() {
@@ -1053,6 +1299,7 @@ float cNoise(vec2 p) {
       let tv = this.tileViews.get(key);
       if (!tv) { tv = this.makeTileView(tile); changed = true; }
       tv.tile = tile;
+      this.applyTileStyle(tv, tile);
       if (tile.dirty || this.dirty) {
         if (tile.dirty) this.updateTileTextures(tv, tile);
         this.buildTileSolids(tv, tile);
@@ -1438,11 +1685,14 @@ void main() {
         const jz = wz + (rnd(gx - gz) - 0.5) * CELL * 1.4;
         const jid = world.cell(jx, jz);
         if (jid !== SURF.GRASS && jid !== SURF.FLOWER && jid !== SURF.VOID) continue; // keep blades on ground
-        if (tufts.length < cap) tufts.push([jx, jz, r, sid, samt, rnd(gx * 11 + gz * 17)]);
-        if (id === SURF.FLOWER && flowers.length < fcap) flowers.push([wx, wz, r]);
+        // grass and flowers take the look of the tile under them, so a map
+        // that mixes styles keeps each patch's own colours
+        const sk = normalizeStyleKey(world.tileAt(jx, jz).styleKey || this.styleKey);
+        if (tufts.length < cap) tufts.push([jx, jz, r, sid, samt, rnd(gx * 11 + gz * 17), sk]);
+        if (id === SURF.FLOWER && flowers.length < fcap) flowers.push([wx, wz, r, sk]);
         // spring: more small flowers than the map normally has
         if (sid === 3 && samt > 0.3 && rnd(gx * 3 + gz * 5) < 0.5 && flowers.length < fcap * 1.9) {
-          flowers.push([wx + (rnd(gx + 3) - 0.5) * CELL * 2, wz + (rnd(gz + 7) - 0.5) * CELL * 2, r]);
+          flowers.push([wx + (rnd(gx + 3) - 0.5) * CELL * 2, wz + (rnd(gz + 7) - 0.5) * CELL * 2, r, sk]);
         }
       }
     }
@@ -1450,20 +1700,21 @@ void main() {
     const q = new THREE.Quaternion();
     const col = new THREE.Color();
     const tint = new THREE.Color();
-    const leaf = s.grassLeaf || s.leaf;
     for (let i = 0; i < tufts.length; i++) {
-      const [x, z, r, sid, samt, dq] = tufts[i];
+      const [x, z, r, sid, samt, dq, sk] = tufts[i];
+      const ts = ART[sk] || s;
+      const leaf = ts.grassLeaf || ts.leaf;
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r * Math.PI);
       const sc = 0.8 + r * 0.6;
       m4.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(sc, sc, sc));
       this.grass.setMatrixAt(i, m4);
-      col.set(styleColour(leaf[i % leaf.length], this.styleKey));
+      col.set(styleColour(leaf[i % leaf.length], sk));
       col.offsetHSL(0, 0, (r - 0.5) * 0.12);
       // a tuft takes the season of the patch it stands in. Which tufts change
       // is dithered by cell, so the rim of a patch melts into the grass beside
       // it instead of drawing a ring.
       if (sid && samt > 0.04 && samt > dq) {
-        tint.set(styleColour(SEASON_TUFT[sid], this.styleKey));
+        tint.set(styleColour(SEASON_TUFT[sid], sk));
         col.lerp(tint, 1);
       }
       this.grass.setColorAt(i, col);
@@ -1474,11 +1725,11 @@ void main() {
 
     const petals = ['#f2e06a', '#e2637a', '#f4f1e6', '#b07de0', '#f0913f'];
     for (let i = 0; i < flowers.length; i++) {
-      const [x, z, r] = flowers[i];
+      const [x, z, r, sk] = flowers[i];
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r * 6.28);
       m4.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(1, 1, 1));
       this.flowers.setMatrixAt(i, m4);
-      col.set(styleColour(petals[i % petals.length], this.styleKey));
+      col.set(styleColour(petals[i % petals.length], sk));
       this.flowers.setColorAt(i, col);
     }
     this.flowers.count = flowers.length;
@@ -1665,6 +1916,20 @@ void main() {
       this.farDirty = false;
     }
     this.styleUniforms.uTime.value = this.time;
+    for (const tv of this.tileViews.values()) tv.mat.uniforms.uTime.value = this.time;
+    const sel = this.styleSel;
+    if (sel && sel.item) {
+      const t = sel.tile || world.tileAt(sel.item.x, sel.item.z);
+      if (t && t.items && t.items.includes(sel.item)) {
+        this.styleRing.position.set(sel.item.x, 0.07, sel.item.z);
+        this.styleRing.visible = true;
+      } else {
+        this.styleRing.visible = false;
+        this.styleSel = null;
+      }
+    } else {
+      this.styleRing.visible = false;
+    }
     this.updateCamera();
     // the shadow catcher follows the camera, one tile at a time
     this.shadowCatcher.position.set(Math.round(this.target.x / WORLD) * WORLD, 0.012, Math.round(this.target.z / WORLD) * WORLD);

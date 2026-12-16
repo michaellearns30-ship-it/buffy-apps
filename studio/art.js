@@ -1,9 +1,32 @@
 // Art styles and building eras. Colours and shapes come from here, so every
 // part of the scene changes together when the style switches.
 
-export const STYLES = ['greywater', 'cartoon', 'pixel', 'paper', 'lowpoly', 'neon', 'clay'];
+// The six named looks of the Style tool, then the older looks kept under
+// "More looks". Chicago is the old Greywater look, unchanged.
+export const LOOKS = ['chicago', 'realistic', 'lego', 'minecraft', 'anime', 'cartoon'];
+export const EXTRA_LOOKS = ['pixel', 'paper', 'lowpoly', 'neon', 'clay'];
+export const STYLES = [...LOOKS, ...EXTRA_LOOKS];
 
-export const STYLE_LABEL = { greywater: 'Greywater', cartoon: 'Cartoon', pixel: 'Pixel', paper: 'Paper cut-out', lowpoly: 'Low-poly', neon: 'Neon night', clay: 'Clay' };
+export const STYLE_LABEL = {
+  chicago: 'Chicago', realistic: 'Realistic', lego: 'Lego bricks', minecraft: 'Minecraft blocks',
+  anime: 'Anime', cartoon: 'Cartoon', pixel: 'Pixel', paper: 'Paper cut-out', lowpoly: 'Low-poly',
+  neon: 'Neon night', clay: 'Clay',
+};
+
+// Short numbers for saves. A tile or a piece stores only its own style, and
+// only when it differs from the one it inherits, so saves stay small.
+export const STYLE_CODE = {
+  chicago: 0, realistic: 1, lego: 2, minecraft: 3, anime: 4, cartoon: 5,
+  pixel: 6, paper: 7, lowpoly: 8, neon: 9, clay: 10,
+};
+const CODE_STYLE = Object.fromEntries(Object.entries(STYLE_CODE).map(([k, v]) => [v, k]));
+
+export function normalizeStyleKey(key) {
+  if (key === 'greywater' || key == null || key === '') return 'chicago';
+  return STYLES.includes(key) ? key : 'chicago';
+}
+export function packStyle(key) { return STYLE_CODE[normalizeStyleKey(key)]; }
+export function unpackStyle(code) { return CODE_STYLE[code] || 'chicago'; }
 
 // index 0 void, 1 grass, 2 cement, 3 sidewalk, 4 dirt, 5 water, 6 flowers
 export const ART = {
@@ -34,10 +57,10 @@ export const ART = {
     leaf: ['#3fae54', '#54c85f', '#2f9448'],
     trunk: '#8a5a3a',
     rock: '#a9b0b6', metal: '#7e8b93', wood: '#b3743f',
-    outline: true, outlineCol: '#1b2228', outlineSize: 0.055,
+    outline: true, outlineCol: '#141a20', outlineSize: 0.06,
     flat: true,
     blocky: 0,
-    width: 1.16, floorH: 0.9,
+    width: 1.22, floorH: 0.86,
   },
   pixel: {
     sky: '#2b3a56',
@@ -144,7 +167,107 @@ export const ART = {
     clayShadow: '#a8826a',
     minThick: 0.06,
   },
+  // Muted real brick and stone, softer light. Every colour is pulled toward
+  // warm grey stone, and the ground has fine grain instead of wet patches.
+  realistic: {
+    sky: '#c9d2d2',
+    fog: '#c9c5b8', fogNear: 34, fogFar: 112,
+    sun: '#fff1d8', sunI: 0.9,
+    ambientSky: '#e6e0d4', ambientGround: '#5a554c', ambientI: 0.95,
+    ground: ['#000000', '#76875e', '#6e6f6b', '#b0aca1', '#8c7459', '#4e6774', '#7d8a60'],
+    wet: 0,
+    grass: { count: 1700, flowerCount: 180, height: 0.25, radius: 10 },
+    leaf: ['#5f7b55', '#6d8a60', '#516b4b'],
+    trunk: '#6f5945',
+    rock: '#9b978e', metal: '#85888b', wood: '#80674f',
+    outline: false,
+    flat: false,
+    blocky: 0,
+    width: 1.0, floorH: 1.0,
+    realistic: true,
+  },
+  // Bright injection-moulded plastic. Colours snap to a small box of toy
+  // colours; the shader draws brick courses and round studs on every wall.
+  lego: {
+    sky: '#7ed3ff',
+    fog: '#7ed3ff', fogNear: 48, fogFar: 135,
+    sun: '#ffffff', sunI: 1.15,
+    ambientSky: '#ffffff', ambientGround: '#a6c8dc', ambientI: 1.18,
+    ground: ['#000000', '#4ccf5c', '#8a94a4', '#eef0f2', '#e0a25a', '#2f9eea', '#ff77b0'],
+    wet: 0,
+    grass: { count: 800, flowerCount: 150, height: 0.3, radius: 10 },
+    leaf: ['#36c94c', '#52dc5e', '#29b53f'],
+    trunk: '#c4793a',
+    rock: '#9aa4ae', metal: '#cfd4da', wood: '#de9d48',
+    outline: false,
+    flat: false,
+    blocky: 0,
+    width: 1.04, floorH: 1.0,
+    lego: true,
+  },
+  // Minecraft-like blocks: sizes snap to half units, colours snap to a small
+  // pixel palette, and the shader lays a 0.25-unit pixel texture on each face.
+  minecraft: {
+    sky: '#78b7ff',
+    fog: '#a9d3ff', fogNear: 50, fogFar: 145,
+    sun: '#fff6d8', sunI: 1.0,
+    ambientSky: '#e0edff', ambientGround: '#6d8b55', ambientI: 0.95,
+    ground: ['#000000', '#5a9e37', '#7f7f7f', '#a8a8a8', '#7a5a3a', '#3b6fa0', '#c9b28a'],
+    wet: 0,
+    grass: { count: 500, flowerCount: 90, height: 0.22, radius: 9 },
+    leaf: ['#3a9d2f', '#4caf36', '#2e8a27'],
+    trunk: '#6b4d2e',
+    rock: '#7d7d7d', metal: '#9aa0a6', wood: '#9c6b3f',
+    outline: false,
+    flat: false,
+    blocky: 0.5,
+    width: 1.0, floorH: 1.0,
+    minecraft: true,
+  },
+  // Anime: flat, high-key pastel colour with a clean dark ink outline. Slimmer
+  // and a little taller than Cartoon, which is chunky and uses bold colours.
+  anime: {
+    sky: '#bfe8ff',
+    fog: '#d2f0ff', fogNear: 58, fogFar: 155,
+    sun: '#ffffff', sunI: 1.8,
+    ambientSky: '#f4fbff', ambientGround: '#a8cfe8', ambientI: 2.3,
+    ground: ['#000000', '#8fe3b5', '#c6d2e8', '#fbfbff', '#e8c79c', '#4fc3f7', '#ff9ed8'],
+    wet: 0,
+    grass: { count: 1200, flowerCount: 220, height: 0.34, radius: 10 },
+    leaf: ['#58d690', '#78eba8', '#45c37c'],
+    trunk: '#b07a5c',
+    rock: '#c8d6e6', metal: '#b3bfd2', wood: '#e2ac76',
+    outline: true, outlineCol: '#10141f', outlineSize: 0.065,
+    flat: true,
+    blocky: 0,
+    width: 1.0, floorH: 1.05,
+    anime: true,
+  },
 };
+
+// Chicago is the old default Greywater look, kept exactly as the default.
+ART.chicago = ART.greywater;
+
+// Small colour palettes for the two toy/block looks.
+const LEGO_PALETTE = [
+  '#e63b2e', '#ff8a1f', '#ffd633', '#35c94a', '#2f8fe8', '#35d0e0',
+  '#9b5de5', '#ff6fae', '#f7f7f2', '#3a3f46', '#8fe03a', '#a8642e',
+];
+const MC_PALETTE = [
+  '#5a9e37', '#3f7f2a', '#7a5a3a', '#9c6b3f', '#7f7f7f', '#9a9a9a',
+  '#4b4b4b', '#b06a4a', '#c9b28a', '#d9d4c4', '#3b6fa0', '#2f5a85',
+  '#b03a2e', '#e0b84a', '#6d4c41', '#2e6e3b', '#a8a8a8', '#e8e4d8',
+];
+
+function nearestPalette(c, palette) {
+  let best = palette[0], bestD = Infinity;
+  for (const p of palette) {
+    const q = parse(p);
+    const d = (q[0] - c[0]) ** 2 + (q[1] - c[1]) ** 2 + (q[2] - c[2]) ** 2;
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return best;
+}
 
 // A small fixed palette. Pixel snaps every colour to the nearest one.
 export const PIXEL_PALETTE = [
@@ -252,7 +375,7 @@ function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) *
 // cartoon look, snap to palette for the pixel look.
 export function styleColour(hex, style) {
   const c = parse(hex);
-  if (style === 'greywater') {
+  if (style === 'greywater' || style === 'chicago') {
     const g = lum(c);
     const cool = [g * 0.92, g * 0.98, g * 1.04];
     return toHex(mix(cool, c, 0.52).map((v) => v * 0.74 + 0.015));
@@ -260,6 +383,22 @@ export function styleColour(hex, style) {
   if (style === 'cartoon') {
     const g = lum(c);
     return toHex(mix([g, g, g], c, 1.45).map((v) => clamp01(v * 1.06 + 0.02)));
+  }
+  if (style === 'realistic') {
+    // muted brick and stone: keep the real wall hue, add a warm stone cast,
+    // and lift shadows so walls read as real masonry in soft daylight
+    const g = lum(c);
+    let out = mix(c, [g, g, g], 0.12);
+    out = mix(out, [g * 1.06, g * 0.99, g * 0.88], 0.16);
+    return toHex(out.map((v) => clamp01(v * 0.98 + 0.06)));
+  }
+  if (style === 'lego') return nearestPalette(c, LEGO_PALETTE);
+  if (style === 'minecraft') return nearestPalette(c, MC_PALETTE);
+  if (style === 'anime') {
+    // bright, airy, cool pastel
+    const g = lum(c);
+    const out = mix([g, g, g], c, 1.5);
+    return toHex([out[0] * 0.94, out[1], out[2] * 1.08].map((v) => clamp01(v * 0.74 + 0.26)));
   }
   if (style === 'paper') {
     // paper: keep most of the colour, pull it a little toward its own warm grey

@@ -3,7 +3,7 @@
 
 import { View } from './view.js';
 import { World, TOOLS, SURF, CELL, isItemTool, eraOf } from './world.js';
-import { ERAS, STYLES, STYLE_LABEL } from './art.js';
+import { ERAS, STYLES, STYLE_LABEL, LOOKS, EXTRA_LOOKS, ART, normalizeStyleKey, unpackStyle } from './art.js';
 import { Player } from './player.js';
 import { BAKE_SIZE, BAKE_VERSION, bakeSources, bakeTilePixels, encodeBake } from './light.js';
 import { bridgeGround, bridgeBlocked } from './bridge.js';
@@ -23,7 +23,7 @@ const walkGroundAt = (x, z) => bridgeGround(world, x, z);
 const walkBlocked = (x0, z0, x1, z1) => bridgeBlocked(world, x0, z0, x1, z1);
 
 const state = {
-  style: 'greywater',
+  style: 'chicago',
   tool: 'grass',
   mode: 'paint',            // paint | camera
   walking: false,           // Walk mode: build tools paused, player body on the ground
@@ -32,7 +32,7 @@ const state = {
   wallWidth: 1,             // wall strip width in wall cells (1 to 6)
   season: 1,                // season brush: 1 autumn, 2 winter, 3 spring, 0 none
   treeForm: 'round',
-  size: { grass: 3, road: 3, wall: 2, tree: 2, bush: 2, lamp: 1, bench: 1, rock: 2, water: 4, season: 4, build: 2, expand: 4, erase: 3, windows: 2 },
+  size: { grass: 3, road: 3, wall: 2, tree: 2, bush: 2, lamp: 1, bench: 1, rock: 2, water: 4, season: 4, build: 2, windows: 2, style: 2, expand: 4, erase: 3 },
   era: ERAS[1].id,
   floors: 2,
   shadows: true,
@@ -44,6 +44,12 @@ const state = {
 
 // Hand window edit for one building. Null when not editing.
 let winEdit = null;   // { item, sel, arm, msg }
+// Style tool state. One selected building may take its own look; styleAsk is
+// open while the three choices for a whole-map change wait for a tap.
+let styleSel = null;  // { item, tile }
+let styleAsk = null;  // { key }
+let styleMsgText = '';
+let lastTool = 'grass';
 const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // ---- hide the buttons ----------------------------------------------------
@@ -119,7 +125,14 @@ function buildToolButtons() {
 
 function setTool(id) {
   if (winEdit && id !== 'windows') exitWindowEdit();
+  if (state.tool === 'style' && id !== 'style') {
+    styleSel = null; styleAsk = null; view.styleSel = null;
+  }
+  if (id !== 'style') lastTool = id;
   state.tool = id;
+  const sp = $('stylePanel');
+  if (sp) sp.hidden = id !== 'style';
+  if (id === 'style') updateStylePanel();
   for (const b of document.querySelectorAll('.tool')) b.classList.toggle('on', b.dataset.tool === id);
   $('roadRow').hidden = id !== 'road';
   $('buildRow').hidden = id !== 'build';
@@ -132,14 +145,33 @@ function setTool(id) {
   $('sizeVal').textContent = state.size[id];
 }
 
+function styleLabel(key) {
+  return STYLE_LABEL[normalizeStyleKey(key)] || 'Chicago';
+}
+function styleForItem(item) {
+  const tile = world.tileAt(item.x, item.z);
+  const key = tile ? tile.itemStyleKey(item) : normalizeStyleKey(world.defaultStyle || state.style);
+  return ART[key] || ART.chicago;
+}
+function pickStyleFor(it, tile) {
+  const key = normalizeStyleKey(tile ? tile.itemStyleKey(it) : state.style);
+  return ART[key] || ART.chicago;
+}
+
+// Set the map default look and update the whole view; called after a style
+// choice, on load, and by the test hook.
 function setStyle(key) {
+  key = normalizeStyleKey(key);
   state.style = key;
+  world.defaultStyle = key;
   view.setStyle(key);
   // the rain overlay belongs to the neon night style only
   document.body.dataset.style = key;
-  for (const b of document.querySelectorAll('#styles button')) b.classList.toggle('on', b.dataset.style === key);
+  const tag = $('lookTag');
+  if (tag) tag.textContent = 'Style: ' + styleLabel(key);
+  updateStylePanel();
   if (winEdit) {
-    // the pixel style snaps building sizes, so a picked window can fall off
+    // a style can change building proportions, so a picked window can fall off
     const m = winMetrics(winEdit.item);
     const walls = windowWalls(winEdit.item, m.era, m.w, m.d, m.fh, m.h);
     const list = currentWindowList();
@@ -154,7 +186,7 @@ function setStyle(key) {
 // ---- hand window edit ----------------------------------------------------
 function winMetrics(item) {
   const era = eraOf(item);
-  const style = view.style;
+  const style = styleForItem(item);
   const m = buildingMetrics(era, style, item.floors || 1);
   return { era, style, ...m };
 }
@@ -374,7 +406,7 @@ function eraseWindowAtHit(hit) {
 
 function onWindowTap(ray) {
   if (!winEdit) {
-    const b = pickBuilding(ray, world, view.style);
+    const b = pickBuilding(ray, world, pickStyleFor);
     if (b) {
       enterWindowEdit(b.item);
     } else {
@@ -397,7 +429,7 @@ function onWindowTap(ray) {
     eraseWindowAtHit(hit);
     return;
   }
-  const b = pickBuilding(ray, world, view.style);
+  const b = pickBuilding(ray, world, pickStyleFor);
   if (b && b.item !== item && (!hit || b.t < hit.t)) { enterWindowEdit(b.item); return; }
   if (hit && hit.index >= 0) {
     winEdit.sel = hit.index;
@@ -423,6 +455,134 @@ function onWinButton(act, val) {
   else if (act === 'size') changeWindowProp('size', Number(val));
   else if (act === 'push') changeWindowProp('push', Number(val));
   else if (act === 'erase' || act === 'add') armWindowAction(act);
+}
+
+// ---- Style tool ----------------------------------------------------------
+function setStyleMsg(text) {
+  styleMsgText = text;
+  const el = $('styleMsg');
+  if (el) el.textContent = text;
+}
+
+function styleSelEntry() {
+  if (!styleSel || !styleSel.item) return null;
+  const tile = world.tileAt(styleSel.item.x, styleSel.item.z);
+  if (!tile || tile.items.indexOf(styleSel.item) < 0) {
+    styleSel = null;
+    view.styleSel = null;
+    return null;
+  }
+  return { item: styleSel.item, tile };
+}
+
+function styleSelName(sel) {
+  const era = eraOf(sel.item);
+  return era.label || String(era.id || sel.item.kind || 'piece').replace('chi_', '').replace(/_/g, ' ');
+}
+
+function updateStylePanel() {
+  const panel = $('stylePanel');
+  if (!panel) return;
+  if (state.tool !== 'style') { panel.hidden = true; return; }
+  panel.hidden = false;
+  const sel = styleSelEntry();
+  const def = normalizeStyleKey(world.defaultStyle || state.style);
+  const active = sel ? sel.tile.itemStyleKey(sel.item) : def;
+  const info = $('styleInfo');
+  if (info) {
+    info.textContent = sel
+      ? `Selected: ${styleSelName(sel)} · ${styleLabel(active)}`
+      : `Default for new pieces: ${styleLabel(def)}`;
+  }
+  for (const b of document.querySelectorAll('#stylePanel [data-look]')) {
+    b.classList.toggle('on', b.dataset.look === active);
+  }
+  const ask = $('styleAsk');
+  if (ask) {
+    ask.hidden = !styleAsk;
+    if (styleAsk) {
+      $('styleAskText').textContent = `Apply ${styleLabel(styleAsk.key)} to the map?`;
+      const hint = $('styleSelHint');
+      if (hint) hint.hidden = !!sel;
+    }
+  }
+  const msg = $('styleMsg');
+  if (msg) msg.textContent = styleAsk ? `Choose how to apply ${styleLabel(styleAsk.key)}.` : (styleMsgText || 'Tap a building to select it, or pick a style for the whole map.');
+}
+
+function chooseLook(key) {
+  key = normalizeStyleKey(key);
+  const sel = styleSelEntry();
+  const def = normalizeStyleKey(world.defaultStyle || state.style);
+  const selKey = sel ? sel.tile.itemStyleKey(sel.item) : null;
+  if (!hasWork() && !sel) {
+    applyStyleAction('all', key);
+    return;
+  }
+  if (key === def && (!sel || selKey === key)) {
+    styleAsk = null;
+    setStyleMsg(`${styleLabel(key)} is already in use here.`);
+    updateStylePanel();
+    return;
+  }
+  styleAsk = { key };
+  updateStylePanel();
+}
+
+function applyStyleAction(act, key) {
+  if (act === 'cancel') { styleAsk = null; updateStylePanel(); return; }
+  if (!key && styleAsk) key = styleAsk.key;
+  key = normalizeStyleKey(key);
+  styleAsk = null;
+  if (act === 'selected') {
+    const sel = styleSelEntry();
+    if (!sel) {
+      setStyleMsg('Tap a building to select it first, then choose Restyle selected.');
+      updateStylePanel();
+      return;
+    }
+    const next = world.setItemStyle(sel.item, key);
+    if (next) {
+      styleSel = { item: next, tile: sel.tile };
+      view.styleSel = { item: next, tile: sel.tile };
+      view.dirty = true;
+      workTouched = true;
+      setStyleMsg(`Selected piece restyled: ${styleLabel(key)}.`);
+    }
+    updateStylePanel();
+    return;
+  }
+  if (act === 'new') {
+    world.keepOldAndSetDefault(key);
+    setStyle(key);
+    workTouched = true;
+    setStyleMsg(`New pieces will use ${styleLabel(key)}. Old pieces keep their style.`);
+    updateStylePanel();
+    return;
+  }
+  // Convert all: every tile and every piece takes the chosen look.
+  world.convertAllStyle(key);
+  setStyle(key);
+  workTouched = true;
+  if (!styleSelEntry()) view.styleSel = null;
+  setStyleMsg(`Whole map restyled: ${styleLabel(key)}.`);
+  updateStylePanel();
+}
+
+function onStyleTap(ray) {
+  if (!ray) return;
+  const hit = pickBuilding(ray, world, pickStyleFor);
+  styleAsk = null;
+  if (hit) {
+    styleSel = { item: hit.item, tile: hit.tile };
+    view.styleSel = { item: hit.item, tile: hit.tile };
+    setStyleMsg('Selected. Pick a style, then choose Restyle selected.');
+  } else {
+    styleSel = null;
+    view.styleSel = null;
+    setStyleMsg('Tap a building to select it, or pick a style for the whole map.');
+  }
+  updateStylePanel();
 }
 
 function setMode(m) {
@@ -602,7 +762,7 @@ function placeItem(x, z, first) {
     }
     if (takenAt(x, z)) { refuse(x, z); return; }
     if (first) pushOnce();
-    world.addItem('build', x, z, { floors: state.floors, era: state.era });
+    world.addItem('build', x, z, { floors: state.floors, era: state.era, style: state.style });
     view.dirty = true;
     return;
   }
@@ -614,7 +774,7 @@ function placeItem(x, z, first) {
   if (first) pushOnce();
   const scale = itemScale(state.tool);
   const form = state.tool === 'tree' ? state.treeForm : '';
-  world.addItem(state.tool, x, z, { rot: Math.random() * Math.PI * 2, scale, form });
+  world.addItem(state.tool, x, z, { rot: Math.random() * Math.PI * 2, scale, form, style: state.style });
   view.dirty = true;
 }
 
@@ -644,6 +804,11 @@ function onDown(ev) {
   if (state.tool === 'windows') {
     const ray = view.ray(nx, ny);
     if (ray) onWindowTap(ray);
+    return;
+  }
+  if (state.tool === 'style') {
+    const ray = view.ray(nx, ny);
+    if (ray) onStyleTap(ray);
     return;
   }
   const p = view.groundPoint(nx, ny);
@@ -790,6 +955,7 @@ function setWalk(on) {
   if (on === state.walking) return;
   if (on && baking) bakeCancel = true;   // walking cancels a bake in progress
   if (on && winEdit) exitWindowEdit();
+  if (on) { styleSel = null; styleAsk = null; view.styleSel = null; updateStylePanel(); }
   endStroke();
   pointers.clear();
   gesture = null;
@@ -935,6 +1101,7 @@ camEl.addEventListener('pointercancel', camUp);
 // ---- world actions -------------------------------------------------------
 function afterWorldChange() {
   if (winEdit) exitWindowEdit();
+  styleSel = null; styleAsk = null; view.styleSel = null;
   view.syncCells(world);
   view.dirty = true;
   view.grassDirty = true;
@@ -977,7 +1144,7 @@ async function loadBeverly() {
     world.loadJSON(data);
     applyMapBake(data);
     workTouched = true;
-    if (state.style !== 'greywater') setStyle('greywater');
+    setStyle('chicago');
     afterWorldChange();
     // open at the south end of the main street, looking north
     view.target.set(32, 0, 78);
@@ -1048,7 +1215,7 @@ function bakePayload() {
 }
 
 function saveNow() {
-  const payload = { w: world.toJSON(), style: state.style };
+  const payload = { w: world.toJSON(), style: normalizeStyleKey(world.defaultStyle || state.style) };
   const bk = bakePayload();
   if (bk) payload.bake = bk;
   localStorage.setItem(savedKey(), JSON.stringify(payload));
@@ -1173,11 +1340,13 @@ const actions = {
   },
   sample() {
     if (winEdit) exitWindowEdit();
+    styleSel = null; styleAsk = null; view.styleSel = null;
     world.sampleScene();
     workTouched = true;
     view.syncCells(world);
     view.dirty = true;
     view.grassDirty = true;
+    updateStylePanel();
     toast('Sample street loaded');
   },
   save() {
@@ -1196,7 +1365,10 @@ const actions = {
       const nb = applyMapBake(data);
       workTouched = true;
       afterWorldChange();
-      if (data.style && STYLES.includes(data.style)) setStyle(data.style);
+      const hasWorldStyle = data.w && data.w.s != null;
+      const oldStyle = data.style ? normalizeStyleKey(data.style) : 'chicago';
+      if (!hasWorldStyle && oldStyle !== 'chicago') world.convertAllStyle(oldStyle);
+      setStyle(normalizeStyleKey(world.defaultStyle || oldStyle));
       toast(nb ? `World loaded · ${nb} baked tiles` : 'World loaded');
     } catch (e) { toast('Could not load the saved world'); }
   },
@@ -1209,6 +1381,7 @@ const actions = {
     world.endStroke();
     workTouched = false;
     afterWorldChange();
+    setStyle(world.defaultStyle || 'chicago');
     toast('World cleared');
   },
   hideTools() {
@@ -1236,8 +1409,17 @@ buildEraSelect();
 setTool('grass');
 setMode('paint');
 
-for (const b of document.querySelectorAll('#styles button')) {
-  b.addEventListener('click', () => setStyle(b.dataset.style));
+for (const b of document.querySelectorAll('#stylePanel [data-look]')) {
+  b.addEventListener('click', () => chooseLook(b.dataset.look));
+}
+$('styleDone').addEventListener('click', () => setTool(lastTool && lastTool !== 'style' ? lastTool : 'grass'));
+$('styleMoreBtn').addEventListener('click', () => {
+  const more = $('styleMore');
+  more.hidden = !more.hidden;
+  $('styleMoreBtn').textContent = more.hidden ? 'More looks' : 'Fewer looks';
+});
+for (const b of document.querySelectorAll('#styleAsk [data-look-act]')) {
+  b.addEventListener('click', () => applyStyleAction(b.dataset.lookAct, styleAsk ? styleAsk.key : null));
 }
 for (const b of document.querySelectorAll('#winPanel [data-win]')) {
   b.addEventListener('click', () => onWinButton(b.dataset.win, b.dataset.val));
@@ -1412,6 +1594,35 @@ window.studio = {
   exportOBJ: () => view.exportOBJ(world).text,
   exportJSON: () => JSON.stringify(world.toJSON()),
   applyEra: (id) => { if (winEdit) exitWindowEdit(); world.beginStroke(); world.applyEra(id); world.endStroke(); view.dirty = true; },
+  chooseLook,
+  styleAction: (act, key) => applyStyleAction(act, key),
+  saveNow: () => saveNow(),
+  styleState() {
+    const sel = styleSelEntry();
+    const panel = $('stylePanel');
+    const ask = $('styleAsk');
+    const rect = panel && !panel.hidden ? panel.getBoundingClientRect() : null;
+    return {
+      tool: state.tool,
+      open: !!(panel && !panel.hidden),
+      rect: rect ? { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.width), h: Math.round(rect.height) } : null,
+      defaultStyle: normalizeStyleKey(world.defaultStyle || state.style),
+      viewStyle: view.styleKey,
+      ask: styleAsk ? { ...styleAsk, open: !!(ask && !ask.hidden) } : null,
+      selected: sel ? {
+        itemIndex: sel.tile.items.indexOf(sel.item), kind: sel.item.kind, era: sel.item.era || '',
+        x: sel.item.x, z: sel.item.z, style: sel.tile.itemStyleKey(sel.item),
+      } : null,
+      tiles: [...world.tiles.values()].map((t) => ({
+        key: t.key, style: t.style || null, effective: t.styleKey,
+        items: t.items.map((it) => ({ kind: it.kind, style: it.style || null, effective: t.itemStyleKey(it) })),
+      })),
+      views: [...view.tileViews.values()].map((tv) => ({
+        key: tv.key, tileStyle: tv.tileStyle || null, meshes: (tv.solids || []).length, outlines: (tv.outlines || []).length,
+      })),
+      savedBytes: (() => { try { const raw = localStorage.getItem(savedKey()); return raw ? raw.length : 0; } catch (e) { return 0; } })(),
+    };
+  },
   windowEditState() {
     const panel = $('winPanel');
     if (!winEdit) return { editing: false, panel: panel ? !panel.hidden : false };

@@ -374,7 +374,9 @@ export function pickBuilding(ray, world, style) {
     for (const it of tile.items) {
       if (it.kind !== 'build') continue;
       const era = ERA_BY_ID[it.era] || ERA_BY_ID.modern;
-      const { w, d, fh, h } = buildingMetrics(era, style, it.floors);
+      // style may be a style object or a function that gives one piece's look
+      const st = typeof style === 'function' ? style(it, tile) : style;
+      const { w, d, fh, h } = buildingMetrics(era, st, it.floors);
       // Tight around the real body plus a little roof and bay, so a tap through
       // a gap does not grab the padded corner of the next house in the row.
       const padX = w / 2 + 0.2, padZ = d / 2 + 0.45, top = h + 1.0;

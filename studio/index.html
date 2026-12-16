@@ -16,15 +16,7 @@
 <div id="hud">
   <div class="bar">
     <span class="brand">Studio</span>
-    <div class="seg" id="styles" role="group" aria-label="Art style">
-      <button data-style="greywater" class="on">Greywater</button>
-      <button data-style="cartoon">Cartoon</button>
-      <button data-style="pixel">Pixel</button>
-      <button data-style="paper">Paper</button>
-      <button data-style="lowpoly">Low-poly</button>
-      <button data-style="neon">Neon</button>
-      <button data-style="clay">Clay</button>
-    </div>
+    <span class="lookTag" id="lookTag">Style: Chicago</span>
     <button class="mini" id="btnShadow" aria-pressed="true">Shadows</button>
   </div>
 
@@ -105,6 +97,42 @@
   <div id="stick" aria-label="Move: push to walk, further to run, top spot to lock run"><i id="stickLock" aria-hidden="true"></i><i id="stickKnob"></i></div>
   <div id="runLock" role="status" aria-live="polite" hidden>Run locked</div>
   <div id="camStick" aria-label="Camera: push left/right to turn, up/down to look"><i id="camKnob"></i></div>
+</div>
+
+<div id="stylePanel" hidden aria-label="Style editor">
+  <div class="win-top">
+    <div><b>Style</b><span class="win-pick" id="styleInfo">Default for new pieces: Chicago</span></div>
+    <button class="win-done" id="styleDone" type="button">Done</button>
+  </div>
+  <div class="style-grid" role="group" aria-label="Style">
+    <button data-look="chicago" type="button">Chicago</button>
+    <button data-look="realistic" type="button">Realistic</button>
+    <button data-look="lego" type="button">Lego bricks</button>
+    <button data-look="minecraft" type="button">Minecraft blocks</button>
+    <button data-look="anime" type="button">Anime</button>
+    <button data-look="cartoon" type="button">Cartoon</button>
+  </div>
+  <button class="style-more-btn" id="styleMoreBtn" type="button">More looks</button>
+  <div class="style-grid more" id="styleMore" role="group" aria-label="More looks" hidden>
+    <button data-look="pixel" type="button">Pixel</button>
+    <button data-look="paper" type="button">Paper</button>
+    <button data-look="lowpoly" type="button">Low-poly</button>
+    <button data-look="neon" type="button">Neon</button>
+    <button data-look="clay" type="button">Clay</button>
+  </div>
+  <div class="ask" id="styleAsk" hidden>
+    <p id="styleAskText">Apply Realistic to the map?</p>
+    <div class="style-ask-row">
+      <button data-look-act="all" type="button">Convert all</button>
+      <button data-look-act="new" type="button">Keep old, style new</button>
+    </div>
+    <div class="style-ask-row">
+      <button data-look-act="selected" type="button">Restyle selected</button>
+      <button data-look-act="cancel" type="button">Cancel</button>
+    </div>
+    <p class="style-hint" id="styleSelHint">Tap a building to select it, then choose Restyle selected.</p>
+  </div>
+  <div class="win-msg" id="styleMsg" role="status" aria-live="polite">Tap a building to select it, or pick a style for the whole map.</div>
 </div>
 
 <div id="winPanel" hidden aria-label="Window editor">

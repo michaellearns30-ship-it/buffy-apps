@@ -3,7 +3,7 @@
 // first time it is visited and then kept, so it always comes back the same.
 // Tiles join edge to edge: no wall, no gap, no second island.
 
-import { ERAS, ERA_BY_ID } from './art.js';
+import { ERAS, ERA_BY_ID, packStyle, unpackStyle, normalizeStyleKey } from './art.js';
 import { packWindows, unpackWindows } from './windows.js';
 
 export const N = 256;               // cells per tile side
@@ -35,6 +35,7 @@ export const TOOLS = [
   { id: 'season', label: 'Season', ico: '❄' },
   { id: 'build', label: 'Build', ico: '⌂' },
   { id: 'windows', label: 'Windows', ico: '▥' },
+  { id: 'style', label: 'Style', ico: '◈' },
   { id: 'expand', label: 'Expand', ico: '⊞' },
   { id: 'erase', label: 'Erase', ico: '⌫' },
 ];
@@ -91,8 +92,13 @@ export class Tile {
     this.walls = new Map();       // key -> { kind: 'wall'|'fence', axis: 0|1 }
     this.items = [];
     this.seedCount = 1;
+    this.style = undefined;      // optional look for this tile; inherits the world default
     this.dirty = true;
   }
+
+  // The look a tile and its pieces use unless a piece sets its own.
+  get styleKey() { return normalizeStyleKey(this.style || (this.world && this.world.defaultStyle) || 'chicago'); }
+  itemStyleKey(it) { return normalizeStyleKey((it && it.style) || this.styleKey); }
 
   get key() { return this.tx + ',' + this.tz; }
   get label() { return 'tile ' + this.tx + ',' + this.tz; }
@@ -117,6 +123,7 @@ export class Tile {
       walls: Array.from(this.walls.entries()),
       items: this.items.slice(),
       seedCount: this.seedCount,
+      style: this.style,
     };
   }
   restore(s) {
@@ -125,6 +132,7 @@ export class Tile {
     this.walls = new Map(s.walls);
     this.items = s.items.slice();
     this.seedCount = s.seedCount || 1;
+    this.style = s.style;
     this.dirty = true;
   }
 
@@ -262,6 +270,12 @@ export class Tile {
       item.era = extra.era;
       item.rot = 0;
       if (extra && Array.isArray(extra.win)) item.win = extra.win;
+    }
+    // Keep a new piece's own look only when it differs from its tile, so the
+    // common case saves nothing extra.
+    if (extra && extra.style) {
+      const k = normalizeStyleKey(extra.style);
+      if (k !== this.styleKey) item.style = k;
     }
     this.items.push(item);
     return item;
@@ -451,7 +465,7 @@ export class Tile {
 
   // ---- serialize ---------------------------------------------------------
   toJSON() {
-    return {
+    const out = {
       tx: this.tx,
       tz: this.tz,
       rle: rleOf(this.cells),
@@ -463,9 +477,12 @@ export class Tile {
           s: +it.scale.toFixed(2), f: it.floors || 0, e: it.era || '', t: it.form || '',
         };
         if (Array.isArray(it.win)) o.w = packWindows(it.win);
+        if (it.style) o.l = packStyle(it.style);
         return o;
       }),
     };
+    if (this.style) out.s = packStyle(this.style);
+    return out;
   }
 
   loadJSON(data) {
@@ -473,11 +490,13 @@ export class Tile {
     this.cells = unrle(data.rle, N * N);
     this.season = Array.isArray(data.season) ? unrle(data.season, N * N) : new Uint8Array(N * N);
     this.walls = new Map((data.walls || []).map(([k, kind, axis]) => [k, { kind: kind === 0 ? 'wall' : 'fence', axis }]));
+    this.style = data.s != null ? unpackStyle(data.s) : undefined;
     this.items = (data.items || []).map((it) => {
       const item = {
         kind: it.k, x: it.x, z: it.z, rot: it.r || 0, scale: it.s || 1, seed: this.seedCount++,
         floors: it.f || 0, era: it.e || ERAS[0].id, form: it.t || '',
       };
+      if (it.l != null) item.style = unpackStyle(it.l);
       const win = unpackWindows(it.w);
       if (win !== undefined) item.win = win;
       return item;
@@ -494,6 +513,56 @@ export class World {
     this.redoStack = [];
     this.pending = null;
     this.bridgeEpoch = 0;         // bump on an edit to drop cached bridge layouts
+    this.defaultStyle = 'chicago'; // look for new tiles and pieces
+  }
+
+  // ---- looks (styles) ----------------------------------------------------
+  // Convert every tile and piece to one look and make it the new default.
+  convertAllStyle(key) {
+    const k = normalizeStyleKey(key);
+    this.defaultStyle = k;
+    for (const t of this.tiles.values()) {
+      t.style = undefined;
+      t.items = t.items.map((it) => {
+        if (!it.style) return it;
+        const n = { ...it };
+        delete n.style;
+        return n;
+      });
+      t.dirty = true;
+    }
+    return this.tiles.size;
+  }
+
+  // Freeze every tile that exists now on its current look, then make the new
+  // look the default for pieces and tiles made from now on.
+  keepOldAndSetDefault(key) {
+    const k = normalizeStyleKey(key);
+    const old = normalizeStyleKey(this.defaultStyle || 'chicago');
+    for (const t of this.tiles.values()) {
+      if (!t.style) t.style = old;
+      t.dirty = true;
+    }
+    this.defaultStyle = k;
+  }
+
+  // Give one piece its own look. If it matches the tile, the override is
+  // dropped, so the save stays small.
+  setItemStyle(item, key) {
+    const tile = this.tileAt(item.x, item.z);
+    const idx = tile.items.indexOf(item);
+    if (idx < 0) return null;
+    const k = normalizeStyleKey(key);
+    const next = { ...item };
+    if (k === tile.styleKey) delete next.style;
+    else next.style = k;
+    tile.items[idx] = next;
+    tile.dirty = true;
+    return next;
+  }
+
+  clearItemStyle(item) {
+    return this.setItemStyle(item, this.tileAt(item.x, item.z).styleKey);
   }
 
   key(tx, tz) { return tx + ',' + tz; }
@@ -718,7 +787,12 @@ export class World {
       if (!t.hasContent()) continue;
       tiles.push(t.toJSON());
     }
-    return { v: 2, tile: WORLD, size: N, tiles };
+    const out = { v: 2, tile: WORLD, size: N, tiles };
+    // Omit the default Chicago style, so an unedited old map saves exactly as
+    // it did before and new saves stay small.
+    const def = normalizeStyleKey(this.defaultStyle || 'chicago');
+    if (def !== 'chicago') out.s = packStyle(def);
+    return out;
   }
 
   loadJSON(data) {
@@ -727,6 +801,7 @@ export class World {
     this.undoStack.length = 0;
     this.redoStack.length = 0;
     this.bridgeEpoch = (this.bridgeEpoch || 0) + 1;
+    this.defaultStyle = data.s != null ? unpackStyle(data.s) : 'chicago';
     if (Array.isArray(data.tiles)) {
       for (const td of data.tiles) {
         const t = new Tile(this, td.tx | 0, td.tz | 0);
