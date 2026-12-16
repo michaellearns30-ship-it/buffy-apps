@@ -3,23 +3,32 @@
 
 import * as THREE from './vendor/three.module.js';
 import { ART, styleColour, hexToRgb01, normalizeStyleKey, LEGO_BRICK_COLORS } from './art.js';
-import { Mesh, addBuilding, addTree, addBush, addRock, addLamp, addBench, addWallSegment, addBridge, addSnow, fenceLayout, addFencePost, addFencePanel, TREE_FORMS, TREE_SIZE, buildingSize } from './shapes.js';
+import { Mesh, addBuilding, addTree, addBush, addRock, addLamp, addBench, addWallSegment, addBridge, addSnow, fenceLayout, addFencePost, addFencePanel, TREE_FORMS, TREE_SIZE, realTreeSize, buildingSize } from './shapes.js';
 import { bridgeLayout } from './bridge.js';
 import { addCar, addPlatform, addTrack } from './chicago.js';
 import { N, WORLD, CELL, HALF, SURF, eraOf } from './world.js';
-import { BAKE_SIZE, decodeBake } from './light.js';
+import { BAKE_SIZE, GROUND_SEG, SUN_DIR, bakeSources, bakeTilePixels, shadowAt, encodeLightRLE, decodeLightRLE, quantizeLight, dequantizeLight } from './light.js';
 
 // Plain display colours everywhere: no linear conversion, so the palette on
 // screen is the palette in art.js.
 THREE.ColorManagement.enabled = false;
 
+// Realistic tree near/far overlap: card opacity follows camera travel over
+// this short fixed distance (studio units, 1 unit = 2 m).
+const TREE_FADE_DIST = 1.0;
+const TREE_SHADOW_STEP = 12;
+const TREE_SHADOW_HALF = 25;
+
 const GROUND_VERT = `
+attribute float aLight;
 varying vec2 vUv;
 varying vec2 vGPos;
 varying float vDepth;
+varying float vLight;
 void main() {
   vUv = uv;
   vGPos = (modelMatrix * vec4(position, 1.0)).xz;
+  vLight = aLight;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   vDepth = -mv.z;
   gl_Position = projectionMatrix * mv;
@@ -40,6 +49,7 @@ uniform sampler2D uTexGrass;
 uniform float uTexOn;
 uniform sampler2D uBake;
 uniform float uBakeOn;
+uniform float uBakedOn;
 uniform float uShadeOn;
 uniform vec3 uShadowCol;
 uniform float uN;
@@ -52,6 +62,7 @@ uniform float uFogNear, uFogFar;
 varying vec2 vUv;
 varying vec2 vGPos;
 varying float vDepth;
+varying float vLight;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float idAt(vec2 uv) { return floor(texture2D(uIds, uv).r * 255.0 + 0.5); }
@@ -266,9 +277,15 @@ void main() {
         base = mix(base, vec3(0.86, 0.84, 0.74), line * 0.85);
       }
     }
-    // flat soft shadow patch under house edges and trees: one small read
-    float sh = uShadeOn > 0.001 ? texture2D(uShade, uv).r * uShadeOn : 0.0;
+    // flat soft shadow patch under house edges and trees: one small read.
+    // A tile with baked ground corners skips this old patch and uses the
+    // baked corner light instead, so there is one ground shadow system.
+    float sh = (uBakedOn > 0.5) ? 0.0 : (uShadeOn > 0.001 ? texture2D(uShade, uv).r * uShadeOn : 0.0);
     base = mix(base, uShadowCol, sh * 0.78);
+    if (uBakedOn > 0.5) {
+      float gl = clamp(vLight, 0.0, 1.0);
+      base *= mix(vec3(0.58, 0.64, 0.76), vec3(1.0), gl);
+    }
     if (edge) base *= 0.93;
     col = base;
   } else if (uStyle == 8) {
@@ -368,9 +385,11 @@ void main() {
 // Dry, pale and fresh grass for the three seasons.
 const SEASON_TUFT = { 1: '#b98a3c', 2: '#c8d0cc', 3: '#7cc24a' };
 
-function groundGeometry() {
-  const g = new THREE.PlaneGeometry(WORLD, WORLD, 1, 1);
+function groundGeometry(seg = GROUND_SEG) {
+  const g = new THREE.PlaneGeometry(WORLD, WORLD, seg, seg);
   g.rotateX(-Math.PI / 2);
+  const n = (seg + 1) * (seg + 1);
+  g.setAttribute('aLight', new THREE.Float32BufferAttribute(new Float32Array(n), 1));
   return g;
 }
 
@@ -465,6 +484,7 @@ export class View {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(64, 1, 0.5, 160);
+    this.camera.layers.enable(1);
     this.target = new THREE.Vector3(0, 0, 0);
     this.dist = 17;
     this.phi = 0.9;
@@ -475,10 +495,10 @@ export class View {
     this.sun = new THREE.DirectionalLight(0xffffff, 1.1);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(512, 512);
-    this.sun.shadow.camera.left = -19;
-    this.sun.shadow.camera.right = 19;
-    this.sun.shadow.camera.top = 19;
-    this.sun.shadow.camera.bottom = -19;
+    this.sun.shadow.camera.left = -TREE_SHADOW_HALF;
+    this.sun.shadow.camera.right = TREE_SHADOW_HALF;
+    this.sun.shadow.camera.top = TREE_SHADOW_HALF;
+    this.sun.shadow.camera.bottom = -TREE_SHADOW_HALF;
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 70;
     this.sun.shadow.bias = -0.0006;
@@ -497,6 +517,8 @@ export class View {
     // one shared clock for every leaf and every far tree: one pass on the GPU
     this.windUniform = { value: 0 };
     this.farMesh = null;
+    this.leafMesh = null;
+    this.leafCardTex = null;
     this.atlas = null;
     this.atlasStyle = '';
 
@@ -553,7 +575,7 @@ export class View {
     this.styleUniforms = this.makeStyleUniforms();
 
     // one shadow catcher under the camera, big enough for the whole view
-    this.shadowCatcher = new THREE.Mesh(groundGeometry(), new THREE.ShadowMaterial({ opacity: 0.34, color: 0x0b1418 }));
+    this.shadowCatcher = new THREE.Mesh(groundGeometry(1), new THREE.ShadowMaterial({ opacity: 0.34, color: 0x0b1418 }));
     this.shadowCatcher.scale.set(3, 1, 3);
     this.shadowCatcher.position.y = 0.012;
     this.shadowCatcher.receiveShadow = true;
@@ -561,6 +583,12 @@ export class View {
     this.scene.add(this.shadowCatcher);
 
     this.farDirty = true;
+    this.shadowDirty = true;
+    this.shadowAt = null;
+    this.treeLod = new WeakMap();
+    this.farLod = null;
+    this.fadeCam = null;
+    this.leafDirty = false;
     this.grass = null;
     this.flowers = null;
     this.grassPositions = [];
@@ -577,6 +605,20 @@ export class View {
     this.walkElMin = -0.75;
     this.walkElMax = 1.05;
     this.playerMeshes = [];
+    // Small player-only shadow map for Walk mode on Realistic walls. The main
+    // 512 map stays static; this tiny map follows the body and redraws one
+    // small silhouette each frame.
+    this.playerShadowU = {
+      map: { value: null },
+      mat: { value: new THREE.Matrix4() },
+      on: { value: 0 },
+    };
+    this.playerShadowRT = null;
+    this.playerShadowCam = null;
+    this.playerShadowDepthMat = null;
+    this.playerShadowOn = true;
+    this.playerShadowCostMs = 0;
+    this._psClear = new THREE.Color();
 
     this.setStyle('chicago');
     this.resize();
@@ -584,6 +626,9 @@ export class View {
 
   setPlayerMeshes(meshes) {
     this.playerMeshes = meshes || [];
+    // Layer 1 lets the small player shadow pass see the body alone; the main
+    // camera still sees layer 0, so the body itself does not change.
+    for (const m of this.playerMeshes) if (m && m.layers) m.layers.enable(1);
     this.applyShadows();
   }
 
@@ -633,6 +678,16 @@ export class View {
       this.farMesh = null;
     }
     if (this.atlas) { this.atlas.dispose(); this.atlas = null; this.atlasStyle = ''; }
+    if (this.leafMesh) {
+      this.scene.remove(this.leafMesh);
+      this.leafMesh.geometry.dispose();
+      this.leafMesh.material.dispose();
+      this.leafMesh = null;
+    }
+    this.treeLod = new WeakMap();
+    this.fadeCam = null;
+    this.farLod = null;
+    this.leafDirty = false;
     this.applyShadows();
     this.dirty = true;
     this.styleVersion = (this.styleVersion || 0) + 1;
@@ -663,20 +718,19 @@ export class View {
       uTexBrick: { value: blank }, uTexGreystone: { value: blank },
       uTexAsphalt: { value: blank }, uTexSidewalk: { value: blank },
       uTexGrass: { value: blank }, uTexShingles: { value: blank },
-      uTexBungalow: { value: blank },
-      uTexOn: { value: 0 },
+      uTexBungalow: { value: blank }, uTexLeaf: { value: blank }, uTexBark: { value: blank },
+      uTexOn: { value: 0 }, uTreeTexOn: { value: 0 },
     };
     const files = {
       uTexBrick: 'brick', uTexGreystone: 'greystone', uTexAsphalt: 'asphalt',
       uTexSidewalk: 'sidewalk', uTexGrass: 'grass', uTexShingles: 'shingles',
       uTexBungalow: 'bungalow',
     };
+    const treeFiles = { uTexLeaf: 'leaf', uTexBark: 'bark' };
     const loader = new THREE.TextureLoader();
     const maxAniso = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
-    const keys = Object.keys(files);
-    let loaded = 0;
-    for (const key of keys) {
-      loader.load(new URL('./textures/' + files[key] + '.jpg', import.meta.url).href, (tex) => {
+    const startLoad = (key, file, done) => {
+      loader.load(new URL('./textures/' + file + '.jpg', import.meta.url).href, (tex) => {
         tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
@@ -684,10 +738,21 @@ export class View {
         tex.anisotropy = maxAniso;
         tex.needsUpdate = true;
         this.realTexU[key].value = tex;
-        loaded++;
-        if (loaded === keys.length) this.realTexU.uTexOn.value = 1;
+        if (key === 'uTexLeaf') {
+          if (this.leafCardTex) { this.leafCardTex.dispose(); this.leafCardTex = null; }
+          if (this.atlas) { this.atlas.dispose(); this.atlas = null; this.atlasStyle = ''; }
+          if (this.styleKey === 'realistic' && this.farMesh) this.farMesh.material.uniforms.uTex.value = this.treeAtlas();
+          this.farDirty = true;
+        }
+        done();
       }, undefined, () => { /* a missing file keeps the flat fallback */ });
-    }
+    };
+    const keys = Object.keys(files);
+    let loaded = 0;
+    for (const key of keys) startLoad(key, files[key], () => { loaded++; if (loaded === keys.length) this.realTexU.uTexOn.value = 1; });
+    const treeKeys = Object.keys(treeFiles);
+    let treeLoaded = 0;
+    for (const key of treeKeys) startLoad(key, treeFiles[key], () => { treeLoaded++; if (treeLoaded === treeKeys.length) this.realTexU.uTreeTexOn.value = 1; });
   }
 
   // Fresh uniform values for one tile, so each tile can draw in its own look.
@@ -755,11 +820,17 @@ export class View {
     }
     for (const m of this.playerMeshes) {
       if (m && m.material) {
-        m.castShadow = on;
+        // Realistic uses a static shadow map that only redraws every few steps;
+        // a moving body in it would leave a frozen shadow, so the body never
+        // casts into the static map. Ground shadows are baked separately.
+        m.castShadow = on && this.styleKey !== 'realistic';
         m.receiveShadow = false;
         m.material.needsUpdate = true;
       }
     }
+    // Static Realistic shadows redraw once after a shadow, style or tile change.
+    this.shadowDirty = true;
+    if (on) this.renderer.shadowMap.needsUpdate = true;
   }
 
   toggleShadows() {
@@ -768,8 +839,64 @@ export class View {
     return this.shadows;
   }
 
+  // Tiny player-only shadow pass for Walk mode on Realistic walls. It draws
+  // only the body (layer 1) into a 256 x 256 packed-depth target with the same
+  // sun direction. The main 512 shadow map is not touched. Wall fragments
+  // sample this map and darken inside the small box around the body.
+  renderPlayerShadow() {
+    const u = this.playerShadowU;
+    if (!this.playerShadowOn || this.styleKey !== 'realistic' || !this.shadows || !this.follow) {
+      u.on.value = 0;
+      return;
+    }
+    if (!this.playerShadowRT) {
+      this.playerShadowRT = new THREE.WebGLRenderTarget(256, 256, {
+        minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+        format: THREE.RGBAFormat, type: THREE.UnsignedByteType,
+        depthBuffer: true, stencilBuffer: false, generateMipmaps: false,
+      });
+      this.playerShadowCam = new THREE.OrthographicCamera(-3, 3, 3, -3, 0.2, 12);
+      this.playerShadowCam.layers.set(1);
+      this.playerShadowDepthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
+      u.map.value = this.playerShadowRT.texture;
+    }
+    const t0 = performance.now();
+    const p = this.follow.pos || this.target;
+    const py = p.y || 0;
+    const cx = p.x, cy = py + 0.45, cz = p.z;
+    const cam = this.playerShadowCam;
+    cam.position.set(cx + SUN_DIR.x * 5, cy + SUN_DIR.y * 5, cz + SUN_DIR.z * 5);
+    cam.lookAt(cx, cy, cz);
+    cam.updateMatrixWorld(true);
+    cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    cam.updateProjectionMatrix();
+    const m = u.mat.value;
+    m.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+    m.multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+    const renderer = this.renderer;
+    const prevRT = renderer.getRenderTarget();
+    const prevOverride = this.scene.overrideMaterial;
+    const prevAuto = renderer.shadowMap.autoUpdate;
+    const prevNeeds = renderer.shadowMap.needsUpdate;
+    renderer.getClearColor(this._psClear);
+    const prevAlpha = renderer.getClearAlpha();
+    this.scene.overrideMaterial = this.playerShadowDepthMat;
+    renderer.setRenderTarget(this.playerShadowRT);
+    renderer.setClearColor(0xffffff, 1);
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = false;
+    renderer.render(this.scene, cam);
+    renderer.setRenderTarget(prevRT);
+    renderer.setClearColor(this._psClear, prevAlpha);
+    this.scene.overrideMaterial = prevOverride;
+    renderer.shadowMap.autoUpdate = prevAuto;
+    renderer.shadowMap.needsUpdate = prevNeeds;
+    u.on.value = 1;
+    this.playerShadowCostMs = performance.now() - t0;
+  }
+
   // ---- solids ------------------------------------------------------------
-  geometryFrom(pos, nor, col, idx, sway, paperUv, realMats) {
+  geometryFrom(pos, nor, col, idx, sway, paperUv, realMats, light) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -777,6 +904,11 @@ export class View {
     g.setAttribute('sway', new THREE.Float32BufferAttribute(sway || new Array(pos.length / 3).fill(0), 1));
     if (paperUv && paperUv.length) g.setAttribute('aPaper', new THREE.Float32BufferAttribute(paperUv, 4));
     if (realMats && realMats.length) g.setAttribute('aReal', new THREE.Float32BufferAttribute(realMats, 1));
+    if (light) {
+      const n = pos.length / 3;
+      const arr = light.length === n ? light : new Array(n).fill(0);
+      g.setAttribute('aLight', new THREE.Float32BufferAttribute(arr, 1));
+    }
     g.setIndex(new THREE.Uint32BufferAttribute(idx, 1));
     g.computeBoundingSphere();
     return g;
@@ -1074,13 +1206,21 @@ varying vec3 vWN;
       shader.uniforms.uTexGreystone = rt.uTexGreystone;
       shader.uniforms.uTexShingles = rt.uTexShingles;
       shader.uniforms.uTexBungalow = rt.uTexBungalow;
+      shader.uniforms.uTexGrass = rt.uTexGrass;
+      shader.uniforms.uTexLeaf = rt.uTexLeaf;
+      shader.uniforms.uTexBark = rt.uTexBark;
       shader.uniforms.uTexOn = rt.uTexOn;
-      shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nattribute float aReal;\nvarying float vReal;\nvarying float vSway;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n' + shader.vertexShader.replace(
+      shader.uniforms.uTreeTexOn = rt.uTreeTexOn;
+      shader.uniforms.uPlayerShadowMap = this.playerShadowU.map;
+      shader.uniforms.uPlayerShadowMat = this.playerShadowU.mat;
+      shader.uniforms.uPlayerShadowOn = this.playerShadowU.on;
+      shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nattribute float aReal;\nattribute float aLight;\nvarying float vReal;\nvarying float vSway;\nvarying float vLight;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n' + shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
   vReal = aReal;
   vSway = sway;
-  if (sway > 0.0 && aReal < 0.5) {
+  vLight = aLight;
+  if (sway > 0.0 && (aReal < 0.5 || (aReal > 8.5 && aReal < 9.5))) {
     float ph = position.x * 0.45 + position.z * 0.32;
     transformed.x += sin(uWind * 1.35 + ph) * sway;
     transformed.z += cos(uWind * 1.05 + ph * 1.3) * sway * 0.6;
@@ -1088,12 +1228,19 @@ varying vec3 vWN;
   vWN = normalize(mat3(modelMatrix) * normal);
   vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
       );
-      shader.fragmentShader = `varying vec3 vWPos;\nvarying vec3 vWN;\nvarying float vReal;\nvarying float vSway;
+      shader.fragmentShader = `varying vec3 vWPos;\nvarying vec3 vWN;\nvarying float vReal;\nvarying float vSway;\nvarying float vLight;
 uniform sampler2D uTexBrick;
 uniform sampler2D uTexGreystone;
 uniform sampler2D uTexShingles;
 uniform sampler2D uTexBungalow;
+uniform sampler2D uTexGrass;
+uniform sampler2D uTexLeaf;
+uniform sampler2D uTexBark;
 uniform float uTexOn;
+uniform float uTreeTexOn;
+uniform sampler2D uPlayerShadowMap;
+uniform mat4 uPlayerShadowMat;
+uniform float uPlayerShadowOn;
 ` + shader.fragmentShader.replace(
         '#include <fog_fragment>',
         `vec3 rN = normalize(vWN);
@@ -1106,7 +1253,32 @@ uniform float uTexOn;
   bool facade = surf > 4.5 && surf < 5.5;
   bool glass = surf > 6.5 && surf < 7.5;
   bool brickSmall = surf > 7.5 && surf < 8.5;
-  if (uTexOn > 0.5) {
+  bool leafSurf = surf > 8.5 && surf < 9.5;
+  bool barkSurf = surf > 9.5 && surf < 10.5;
+  if (leafSurf) {
+    if (uTreeTexOn > 0.5) {
+      // generated leaf tile: one linear world projection, so it wraps every
+      // face without an axis switch or seam; one texture read
+      vec2 luv = vec2(vWPos.x + vWPos.z * 0.37, vWPos.y + (vWPos.x - vWPos.z) * 0.31);
+      vec3 lp = texture2D(uTexLeaf, luv / 2.4).rgb;
+      gl_FragColor.rgb *= min(1.16, 0.52 + lp.g * 1.20);
+    } else {
+      float lh = sin(vWPos.x * 9.0 + vWPos.z * 7.0 + vWPos.y * 11.0);
+      gl_FragColor.rgb *= 0.92 + (lh * 0.5 + 0.5) * 0.14;
+    }
+  } else if (barkSurf) {
+    if (uTreeTexOn > 0.5) {
+      vec2 buv;
+      if (abs(rN.y) > 0.8) buv = vWPos.xz;
+      else if (abs(rN.x) > abs(rN.z)) buv = vec2(vWPos.z, vWPos.y);
+      else buv = vec2(vWPos.x, vWPos.y);
+      vec3 bp = texture2D(uTexBark, vec2(buv.x / 0.55, buv.y / 0.95)).rgb;
+      gl_FragColor.rgb *= clamp(bp / vec3(0.38, 0.335, 0.281), 0.58, 1.40);
+    } else {
+      float bk = sin(vWPos.x * 17.0 + vWPos.z * 13.0 + sin(vWPos.y * 3.0) * 2.0);
+      gl_FragColor.rgb *= 0.88 + (bk * 0.5 + 0.5) * 0.16;
+    }
+  } else if (uTexOn > 0.5) {
     if (facade) {
       // photo facade: U in vSway, V in the fraction of vReal (5.0..5.9);
       // keep the scene light factor so shadows and sun still land on it
@@ -1162,9 +1334,13 @@ uniform float uTexOn;
     float lift = clamp((vWPos.y - 0.15) * 0.7, 0.0, 1.0);
     gl_FragColor.rgb += vec3(0.13, 0.16, 0.18) * band * 0.65 + vec3(0.03, 0.04, 0.05) * lift;
   }
-  // damp and dirt strip at the foot of every upright wall, plinth and post,
-  // plus a short darker contact band where the wall meets the ground
-  if (ra < 0.24 && !glass) {
+  // Baked corner light: a face toward the sun is lighter, the foot of a wall
+  // is darker than the top, and a corner or recess is darker than a flat wall.
+  // A tile with no bake keeps the pass 3 painted damp and contact bands.
+  float baked = step(0.001, vLight);
+  if (baked > 0.5) {
+    gl_FragColor.rgb *= vLight;
+  } else if (ra < 0.24 && !glass) {
     float damp = clamp(1.0 - vWPos.y / 0.42, 0.0, 1.0);
     damp = damp * damp * (0.78 + 0.22 * sin(vWPos.x * 5.3 + vWPos.z * 4.1));
     gl_FragColor.rgb *= 1.0 - damp * 0.34;
@@ -1173,6 +1349,18 @@ uniform float uTexOn;
     gl_FragColor.rgb *= 1.0 - contact * 0.26;
   }
   gl_FragColor.rgb *= 0.97 + clamp(rN.y, 0.0, 1.0) * 0.055;
+  if (uPlayerShadowOn > 0.5) {
+    vec4 psc = uPlayerShadowMat * vec4(vWPos, 1.0);
+    if (psc.x > 0.002 && psc.x < 0.998 && psc.y > 0.002 && psc.y < 0.998 && psc.z > 0.0 && psc.z < 1.0) {
+      vec4 pt = texture2D(uPlayerShadowMap, psc.xy);
+      float pd = dot(pt, vec4(0.99609375, 0.0038909912, 0.0000151982, 0.0000000596));
+      float sh = 1.0 - step(psc.z - 0.002, pd);
+      vec2 pe = min(psc.xy, 1.0 - psc.xy);
+      sh *= smoothstep(0.0, 0.12, min(pe.x, pe.y));
+      sh *= 1.0 - smoothstep(0.12, 0.45, abs(rN.y));
+      gl_FragColor.rgb *= 1.0 - sh * 0.36;
+    }
+  }
   #include <fog_fragment>`,
       );
     };
@@ -1292,8 +1480,9 @@ uniform float uTexOn;
         stampRect(it.x, it.z + 0.15, M.w / 2 + 0.05, M.d / 2 + 0.22, it.rot || 0, 0.95, 0.92);
       } else if (it.kind === 'tree') {
         const form = it.form || 'pine';
-        const size = TREE_SIZE[form] || TREE_SIZE.round;
-        const r = size.w * 0.44 * sc + 0.12;
+        const sk = normalizeStyleKey(tile.itemStyleKey(it));
+        const size = sk === 'realistic' ? realTreeSize(form, 1) : (TREE_SIZE[form] || TREE_SIZE.round);
+        const r = size.w * (sk === 'realistic' ? 0.46 : 0.44) * sc + 0.12;
         stampCircle(it.x + 0.10, it.z + 0.08, r, r, 0.78);
       } else if (it.kind === 'bush') {
         stampCircle(it.x + 0.06, it.z + 0.05, 0.55 * sc + 0.08, 0.55 * sc + 0.08, 0.6);
@@ -1343,20 +1532,31 @@ uniform float uTexOn;
   // Build the merged meshes of one tile: its objects and its walls. A normal
   // tile has one look, so it stays one mesh and one draw call. Only a tile that
   // holds pieces with different looks is split by look.
-  buildTileSolids(tv, tile) {
+  buildTileSolids(tv, tile, bakedOverride) {
     const tileKey = tile.styleKey || this.styleKey;
     const groups = new Map();
     const group = (key) => {
       const k = normalizeStyleKey(key);
       let g = groups.get(k);
-      if (!g) { g = new Mesh(ART[k] || ART.chicago, k); groups.set(k, g); }
+      if (!g) {
+        const def = ART[k] || ART.chicago;
+        g = new Mesh(def, k);
+        // A Realistic tile with baked corner light skips the pass 3 painted
+        // bands. Other styles never use baked corner light.
+        g.baked = !!def.realistic && (bakedOverride !== undefined ? bakedOverride : !!tile.vlight);
+        groups.set(k, g);
+      }
       return g;
     };
     // trees close to the camera are real shapes; farther ones are flat strips
     const nearDist = this.nearTrees || Math.max(12, this.dist * 1.35);
+    // Realistic trees are drawn as real geometry only near the camera; the
+    // flat far cards take over sooner, so far trees stop costing crown work.
+    const nearReal = this.nearTrees || Math.max(15, this.dist * 0.95);
     const cp = this.camera.position;
     if (!this.builtAtCam) this.builtAtCam = new THREE.Vector3().copy(cp);
     const far = [];
+    const near = [];
     // a tree, bush or building takes the season of the patch it stands in, but
     // only where the patch is strong enough to read
     const seasonOf = (it) => {
@@ -1372,11 +1572,45 @@ uniform float uTexOn;
         const sel = this.windowSel && this.windowSel.item === it ? this.windowSel.index : -1;
         addBuilding(group(sk), { ...it, eraDef: eraOf(it), season, _winSel: sel }, style);
       } else if (it.kind === 'tree') {
-        if (Math.hypot(it.x - cp.x, it.z - cp.z) > nearDist) far.push({ ...it, _style: sk });
-        else {
+        if (sk === 'realistic') {
+          // Realistic: keep every tree's vertex block (baked light and old
+          // saves stay aligned) and its triangle list, then choose which
+          // trees are real by swapping the tile index buffer. Switching is
+          // cheap enough to run at the exact switch distance while walking.
           const m = group(sk);
+          const d = Math.hypot(it.x - cp.x, it.z - cp.z);
+          const inNear = d <= nearReal;
+          let st = this.treeLod.get(it);
+          if (!st) {
+            st = { builtReal: inNear, mix: inNear ? 0 : 1, target: inNear ? 0 : 1 };
+            this.treeLod.set(it, st);
+          } else if (!st.builtReal && inNear) {
+            st.builtReal = true; st.mix = 1; st.target = 0;
+          } else if (st.builtReal) {
+            if (inNear) st.target = 0;
+            else { st.target = 1; if (st.mix >= 0.999) st.builtReal = false; }
+          } else st.target = 1;
+          const prevSkip = m.skipIdx, prevCap = m.captureIdx;
+          m.skipIdx = true;
+          m.captureIdx = [];
           addTree(m, { ...it, season }, style);
           if (season === 2) addSnow(m, it, style);
+          const cap = new Uint32Array(m.captureIdx);
+          m.captureIdx = prevCap;
+          m.skipIdx = prevSkip;
+          if (!m.treeCaps) m.treeCaps = [];
+          m.treeCaps.push({ ref: it, state: st, idx: cap });
+          far.push({ ...it, _style: sk, _ref: it, _state: st });
+          if (st.builtReal) near.push({ ...it, _style: sk });
+        } else {
+          // Other looks: trees beyond the near distance use flat far cards.
+          const isFar = Math.hypot(it.x - cp.x, it.z - cp.z) > nearDist;
+          if (isFar) far.push({ ...it, _style: sk });
+          else {
+            const m = group(sk);
+            addTree(m, { ...it, season }, style);
+            if (season === 2) addSnow(m, it, style);
+          }
         }
       } else if (it.kind === 'bush') addBush(group(sk), { ...it, season }, style);
       else if (it.kind === 'rock') addRock(group(sk), it, style);
@@ -1456,10 +1690,13 @@ uniform float uTexOn;
       m.realSurf = prev;
     }
     tv.far = far;
+    tv.near = near;
     for (const mesh of tv.solids || []) { this.scene.remove(mesh); mesh.geometry.dispose(); }
     for (const mesh of tv.outlines || []) { this.scene.remove(mesh); mesh.geometry.dispose(); }
     tv.solids = [];
     tv.outlines = [];
+    tv.realSolids = [];
+    tv.lodMeshes = [];
     tv.meshPos = [];
     tv.meshIdx = [];
     const shadowOn = this.shadows && (this.styleKey === 'chicago' || this.styleKey === 'greywater' || this.styleKey === 'realistic');
@@ -1467,15 +1704,25 @@ uniform float uTexOn;
     for (const [key, mesh] of groups) {
       if (!mesh.pos.length) continue;
       const s = ART[key] || ART.chicago;
+      const lodCaps = mesh.treeCaps && mesh.treeCaps.length ? mesh.treeCaps : null;
+      const baseIdx = lodCaps ? Uint32Array.from(mesh.idx) : null;
+      if (lodCaps) {
+        for (const c of lodCaps) {
+          if (!c.state.builtReal) continue;
+          for (let i = 0; i < c.idx.length; i++) mesh.idx.push(c.idx[i]);
+        }
+      }
       const offset = tv.meshPos.length / 3;
       for (let i = 0; i < mesh.pos.length; i++) tv.meshPos.push(mesh.pos[i]);
       for (let i = 0; i < mesh.idx.length; i++) tv.meshIdx.push(mesh.idx[i] + offset);
-      const g = this.geometryFrom(mesh.pos, mesh.nor, mesh.col, mesh.idx, mesh.sway, mesh.paperUV, mesh.realMats);
+      const g = this.geometryFrom(mesh.pos, mesh.nor, mesh.col, mesh.idx, mesh.sway, mesh.paperUV, mesh.realMats, s.realistic ? mesh.light : null);
       const solid = new THREE.Mesh(g, this.solidMaterialFor(key));
       solid.castShadow = shadowOn;
       solid.receiveShadow = shadowOn;
       this.scene.add(solid);
       tv.solids.push(solid);
+      if (baseIdx) tv.lodMeshes.push({ solid, baseIdx, caps: lodCaps });
+      if (s.realistic) tv.realSolids.push(solid);
       if (s.outline && mesh.oPos.length) {
         const og = new THREE.BufferGeometry();
         og.setAttribute('position', new THREE.Float32BufferAttribute(mesh.oPos, 3));
@@ -1496,7 +1743,210 @@ uniform float uTexOn;
     if (paperShadows) this.stampPaperShadows(tile, tv);
     if (neonGlow) this.stampNeonGlow(tile, tv, 'neon');
     if (realShadows) this.stampRealShadows(tile, tv);
+    // Apply saved corner light. If the saved values do not match this
+    // geometry (for example after a style change), rebuild once with the old
+    // painted bands and neutral light.
+    if (tile.vlight && bakedOverride === undefined) {
+      if (!this.applySolidLight(tv, tile)) {
+        this.buildTileSolids(tv, tile, false);
+        return;
+      }
+    }
     tv.built = true;
+    this.shadowDirty = true;
+  }
+
+  // Apply saved solid corner light to the Realistic meshes of one tile.
+  applySolidLight(tv, tile) {
+    const solids = tv.realSolids || [];
+    let total = 0;
+    for (const m of solids) total += m.geometry.attributes.position.count;
+    if (!tile.vlight || !tile.vlightN || tile.vlightN !== total) return false;
+    const q = decodeLightRLE(tile.vlight, total);
+    if (!q) return false;
+    let off = 0;
+    for (const m of solids) {
+      const g = m.geometry;
+      const attr = g.attributes.aLight;
+      const n = g.attributes.position.count;
+      if (attr) {
+        const arr = attr.array;
+        for (let i = 0; i < n; i++) arr[i] = dequantizeLight(q[off + i]);
+        attr.needsUpdate = true;
+      }
+      off += n;
+    }
+    return true;
+  }
+
+  // Apply saved ground corner light to one tile's ground mesh.
+  applyGroundLight(tv, tile) {
+    const attr = tv.ground.geometry.attributes.aLight;
+    const n = attr.array.length;
+    if (tile && tile.glight) {
+      const q = decodeLightRLE(tile.glight, n);
+      if (q) {
+        const arr = attr.array;
+        for (let i = 0; i < n; i++) arr[i] = dequantizeLight(q[i]);
+        attr.needsUpdate = true;
+        tv.mat.uniforms.uBakedOn.value = 1;
+        this.shadowDirty = true;
+        return true;
+      }
+    }
+    attr.array.fill(0);
+    attr.needsUpdate = true;
+    tv.mat.uniforms.uBakedOn.value = 0;
+    this.shadowDirty = true;
+    return false;
+  }
+
+  syncTileLight(tv, tile) {
+    const src = (tile && tile.glight) || null;
+    if (tv.glightSrc === src) return;
+    tv.glightSrc = src;
+    this.applyGroundLight(tv, tile);
+  }
+
+  // True when every loaded Realistic tile has baked ground light. The old
+  // real-time shadow catcher is then hidden so only the baked ground shadows
+  // show, not two shadow systems at once.
+  groundFullyBaked() {
+    if (this.styleKey !== 'realistic') return false;
+    let n = 0;
+    for (const tv of this.tileViews.values()) {
+      if (this.tileStyleKey(tv.tile) !== 'realistic') continue;
+      if (!tv.tile || !tv.tile.glight) return false;
+      n++;
+    }
+    return n > 0;
+  }
+
+  // Work out one light value per corner of the Realistic solids of one tile.
+  // Three cheap things: face normal against the sun, height above ground, and
+  // nearness to the ground or a corner/recess. Returns quantized levels 1..15.
+  computeSolidLight(tv) {
+    const solids = tv.realSolids || [];
+    let total = 0;
+    for (const m of solids) total += m.geometry.attributes.position.count;
+    if (!total) return { q: new Uint8Array(0), verts: 0, hardMs: 0 };
+    const t0 = performance.now();
+    // Hard-edge corners: vertices at the same place with more than one face
+    // direction are corners. A small spatial hash keeps this one pass.
+    const edgeMap = new Map();
+    const keyOf = (x, y, z) => {
+      const ix = Math.round(x * 25) + 1024;
+      const iy = Math.round(y * 25);
+      const iz = Math.round(z * 25) + 1024;
+      return ix | (iz << 11) | (iy << 22);
+    };
+    const codeOf = (nx, ny, nz) => {
+      const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
+      if (ax >= ay && ax >= az) return nx >= 0 ? 0 : 1;
+      if (ay >= az) return ny >= 0 ? 2 : 3;
+      return nz >= 0 ? 4 : 5;
+    };
+    for (const m of solids) {
+      const pos = m.geometry.attributes.position.array;
+      const nor = m.geometry.attributes.normal.array;
+      for (let i = 0, n = pos.length / 3; i < n; i++) {
+        const k = keyOf(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+        const code = codeOf(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]);
+        edgeMap.set(k, (edgeMap.get(k) || 0) | (1 << code));
+      }
+    }
+    const pop = new Uint8Array(64);
+    for (let i = 1; i < 64; i++) pop[i] = pop[i >> 1] + (i & 1);
+    const hardMs = performance.now() - t0;
+    const q = new Uint8Array(total);
+    const smooth = (a, b, x) => {
+      const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    const sx = SUN_DIR.x, sy = SUN_DIR.y, sz = SUN_DIR.z;
+    let off = 0;
+    for (const m of solids) {
+      const g = m.geometry;
+      const pos = g.attributes.position.array;
+      const nor = g.attributes.normal.array;
+      const real = g.attributes.aReal ? g.attributes.aReal.array : null;
+      const lightAttr = g.attributes.aLight;
+      const lightArr = lightAttr ? lightAttr.array : null;
+      const n = pos.length / 3;
+      for (let i = 0; i < n; i++) {
+        const px = pos[i * 3], py = pos[i * 3 + 1], pz = pos[i * 3 + 2];
+        const nx = nor[i * 3], ny = nor[i * 3 + 1], nz = nor[i * 3 + 2];
+        const ndl = nx * sx + ny * sy + nz * sz;
+        const surf = real ? Math.floor(real[i] + 0.05) : 0;
+        // leaf crowns get a stronger sun/underside split than walls, so the
+        // same baked corner light reads clearly on the rounded lumps
+        const sunF = surf === 9
+          ? 0.64 + 0.36 * Math.max(0, Math.min(1, ndl)) + 0.04 * Math.max(0, ny)
+          : 0.78 + 0.22 * Math.max(0, Math.min(1, ndl)) + 0.05 * Math.max(0, ny);
+        const heightF = 0.90 + 0.10 * smooth(0, 2.5, py);
+        const groundF = 0.86 + 0.14 * smooth(0, 0.45, py);
+        const detailF = (surf === 0 || surf === 10) ? 0.92 : 1.0;
+        const mask = edgeMap.get(keyOf(px, py, pz)) || 0;
+        const cornerF = 1 - 0.06 * (pop[mask] > 1 ? 1 : 0);
+        let light = sunF * heightF * groundF * detailF * cornerF;
+        light = Math.max(0.35, Math.min(1.0, light));
+        const qv = quantizeLight(light);
+        q[off + i] = qv;
+        if (lightArr) lightArr[i] = dequantizeLight(qv);
+      }
+      if (lightAttr) lightAttr.needsUpdate = true;
+      off += n;
+    }
+    return { q, verts: total, hardMs };
+  }
+
+  // Bake one tile: solid corner light and ground corner light, in one pass.
+  bakeTileLight(tile, tv, all) {
+    const t0 = performance.now();
+    // Build the Realistic solids without the pass 3 painted bands, so the
+    // baked corner light is the only shading system.
+    this.buildTileSolids(tv, tile, true);
+    const solid = this.computeSolidLight(tv);
+    if (solid.verts) {
+      tile.vlight = encodeLightRLE(solid.q);
+      tile.vlightN = solid.verts;
+    } else {
+      delete tile.vlight;
+      tile.vlightN = 0;
+    }
+    // One shadow picture for this tile, from houses, trees and fences. It is
+    // not saved as a PNG for Realistic; only the ground corner values are.
+    const src = bakeSources(tile.world, tile, all, true);
+    const px = bakeTilePixels(tile, src, { warm: false });
+    const gAttr = tv.ground.geometry.attributes.aLight;
+    const gn = gAttr.array.length;
+    const gq = new Uint8Array(gn);
+    const gpos = tv.ground.geometry.attributes.position.array;
+    for (let i = 0; i < gn; i++) {
+      const wx = tile.ox + gpos[i * 3];
+      const wz = tile.oz + gpos[i * 3 + 2];
+      const sh = shadowAt(px, tile, wx, wz);
+      const gl = 1 - sh * 0.58;
+      const qv = quantizeLight(gl);
+      gq[i] = qv;
+      gAttr.array[i] = dequantizeLight(qv);
+    }
+    gAttr.needsUpdate = true;
+    tile.glight = encodeLightRLE(gq);
+    tv.glightSrc = tile.glight;
+    tv.mat.uniforms.uBakedOn.value = 1;
+    // Realistic uses the baked ground corners, not the old PNG ground bake.
+    delete tile.bake;
+    delete tile.bakeDecoded;
+    this.syncTileBake(tv, tile);
+    return {
+      ms: performance.now() - t0,
+      verts: solid.verts,
+      groundVerts: gn,
+      solidBytes: tile.vlight ? tile.vlight.length : 0,
+      groundBytes: tile.glight.length,
+      hardMs: solid.hardMs,
+    };
   }
 
   // ---- tile views --------------------------------------------------------
@@ -1510,6 +1960,17 @@ uniform float uTexOn;
     this.applyStyleUniformValues(tv.mat.uniforms, key);
     tv.tileStyle = key;
     tv.styleDefault = this.styleKey;
+    // Only Realistic needs the 48 x 48 ground grid for corner light. Other
+    // looks keep the cheap 1 x 1 ground plane they always had.
+    const wantSeg = key === 'realistic' ? GROUND_SEG : 1;
+    if (tv.groundSeg !== wantSeg) {
+      const old = tv.ground.geometry;
+      tv.ground.geometry = groundGeometry(wantSeg);
+      old.dispose();
+      tv.groundSeg = wantSeg;
+      this.applyGroundLight(tv, tv.tile);
+      tv.glightSrc = (tv.tile && tv.tile.glight) || null;
+    }
   }
 
   makeTileMaterial(tv) {
@@ -1521,6 +1982,7 @@ uniform float uTexOn;
     u.uGlow = { value: tv.glowTex };
     u.uBake = { value: tv.bakeTex };
     u.uBakeOn = { value: 0 };
+    u.uBakedOn = { value: 0 };
     u.uSeasonOn = { value: 0 };
     return new THREE.ShaderMaterial({ uniforms: u, vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG });
   }
@@ -1552,17 +2014,23 @@ uniform float uTexOn;
     tv.bakeRef = null;
     tv.bakeSrc = null;
     tv.mat = this.makeTileMaterial(tv);
-    tv.ground = new THREE.Mesh(groundGeometry(), tv.mat);
+    tv.groundSeg = this.tileStyleKey(tile) === 'realistic' ? GROUND_SEG : 1;
+    tv.ground = new THREE.Mesh(groundGeometry(tv.groundSeg), tv.mat);
     tv.ground.position.set(tile.ox, 0, tile.oz);
     this.scene.add(tv.ground);
     tv.solids = [];
     tv.outlines = [];
+    tv.realSolids = [];
+    tv.lodMeshes = [];
     tv.tileStyle = '';
     tv.styleDefault = '';
     tv.far = [];
+    tv.near = [];
     tv.meshPos = null;
     tv.meshIdx = null;
     tv.built = false;
+    tv.glightSrc = null;
+    this.syncTileLight(tv, tile);
     this.tileViews.set(tile.key, tv);
     return tv;
   }
@@ -1579,6 +2047,8 @@ uniform float uTexOn;
     for (const mesh of tv.outlines || []) { this.scene.remove(mesh); mesh.geometry.dispose(); }
     tv.solids = [];
     tv.outlines = [];
+    tv.realSolids = [];
+    tv.lodMeshes = [];
   }
 
   blankBakeTex() {
@@ -1642,7 +2112,9 @@ uniform float uTexOn;
       const tile = world.tiles.get(key) || null;
       tv.tile = tile;
       this.syncTileBake(tv, tile);
+      this.syncTileLight(tv, tile);
     }
+    this.shadowDirty = true;
   }
 
   updateTileTextures(tv, tile) {
@@ -1755,6 +2227,7 @@ uniform float uTexOn;
         rebuilt.add(key);
       }
       this.syncTileBake(tv, tile);
+      this.syncTileLight(tv, tile);
     }
     // Road centre lines cross tile edges, so refresh them after every kept
     // tile has its cells, including newly loaded neighbours.
@@ -1789,9 +2262,10 @@ uniform float uTexOn;
       }
     }
     for (const [key, tv] of [...this.tileViews]) {
-      if (!keepSet.has(key)) { this.disposeTileView(tv); this.tileViews.delete(key); changed = true; }
+      if (!keepSet.has(key)) { this.disposeTileView(tv); this.tileViews.delete(key); changed = true; this.shadowDirty = true; }
     }
     this.dirty = false;
+    this.realLodDirty = false;
     if (changed) { this.grassDirty = true; this.farDirty = true; }
   }
 
@@ -1805,7 +2279,15 @@ uniform float uTexOn;
     cv.height = CH;
     const ctx = cv.getContext('2d');
     const trunk = styleColour(this.style.trunk, key);
-    const leaves = this.style.leaf.map((h) => styleColour(h, key));
+    const treeCol = (h) => {
+      const c = styleColour(h, key);
+      if (key !== 'realistic') return c;
+      // match the deeper green of the real Realistic crowns
+      const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+      const f = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+      return '#' + f(r * 0.66) + f(g * 0.96) + f(b * 0.50);
+    };
+    const leaves = this.style.leaf.map(treeCol);
     const rnd = (i) => { const v = Math.sin(i * 127.1) * 43758.5453; return v - Math.floor(v); };
     for (let f = 0; f < TREE_FORMS.length; f++) {
       const form = TREE_FORMS[f];
@@ -1902,6 +2384,92 @@ uniform float uTexOn;
           ctx.restore();
           continue;
         }
+        if (this.style.realistic) {
+          // realistic: leaf-tile crown with a ragged cut-out outline so far
+          // cards match the real crowns between 16 and 30 m
+          const tw = form === 'pine' ? 5 : 9;
+          const topY = form === 'wide' ? 0.68 : form === 'pine' ? 0.58 : 0.62;
+          const cx = CW / 2 + (a - 1.5) * 1.8;
+          ctx.fillStyle = trunk;
+          ctx.beginPath();
+          ctx.moveTo(CW / 2 - tw / 2 + (a - 1.5), CH);
+          ctx.lineTo(CW / 2 - tw * 0.3 + (a - 1.5), CH * topY);
+          ctx.lineTo(CW / 2 + tw * 0.3 + (a - 1.5), CH * topY);
+          ctx.lineTo(CW / 2 + tw / 2 + (a - 1.5), CH);
+          ctx.closePath(); ctx.fill();
+          ctx.save();
+          ctx.beginPath(); ctx.rect(0, 0, CW, CH); ctx.clip();
+          const leafImg = this.realTexU && this.realTexU.uTexLeaf && this.realTexU.uTexLeaf.value && this.realTexU.uTexLeaf.value.image;
+          let pat = null;
+          if (leafImg && leafImg.width > 32) {
+            const tc = document.createElement('canvas'); tc.width = tc.height = 64;
+            const tctx = tc.getContext('2d');
+            tctx.drawImage(leafImg, 0, 0, 64, 64);
+            const id = tctx.getImageData(0, 0, 64, 64);
+            const dd = id.data;
+            for (let i = 0; i < 64 * 64; i++) {
+              const f = Math.min(1.16, 0.52 + (dd[i * 4 + 1] / 255) * 1.20) / 1.16;
+              const v = Math.max(0, Math.min(255, Math.round(f * 255)));
+              dd[i * 4] = v; dd[i * 4 + 1] = v; dd[i * 4 + 2] = v; dd[i * 4 + 3] = 255;
+            }
+            tctx.putImageData(id, 0, 0);
+            pat = ctx.createPattern(tc, 'repeat');
+          }
+          // sage daylight tint that matches the lit Realistic crowns
+          const tints = (this.style.leaf || ['#64855b', '#769668', '#55754e']).map((h) => {
+            const c = styleColour(h, 'realistic');
+            const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+            return `rgb(${Math.min(255, Math.round(r * 0.86))},${Math.min(255, Math.round(g * 0.88))},${Math.min(255, Math.round(b * 0.86))})`;
+          });
+          const blob = (bx, by, rx, ry, colour) => {
+            ctx.save();
+            ctx.beginPath(); ctx.ellipse(cx + bx, CH * by, rx, ry, 0, 0, Math.PI * 2); ctx.clip();
+            if (pat) {
+              ctx.fillStyle = pat; ctx.fillRect(cx + bx - rx, CH * by - ry, rx * 2, ry * 2);
+              ctx.globalCompositeOperation = 'multiply';
+              ctx.fillStyle = colour; ctx.fillRect(cx + bx - rx, CH * by - ry, rx * 2, ry * 2);
+            } else { ctx.fillStyle = colour; ctx.fillRect(cx + bx - rx, CH * by - ry, rx * 2, ry * 2); }
+            ctx.restore();
+          };
+          if (form === 'pine') {
+            blob(0, 0.31, CW * 0.25, CH * 0.10, tints[2]);
+            blob(0, 0.42, CW * 0.31, CH * 0.11, tints[0]);
+            blob(0, 0.53, CW * 0.23, CH * 0.09, tints[1]);
+          } else if (form === 'wide') {
+            blob(-CW * 0.22, 0.48, CW * 0.25, CH * 0.10, tints[2]);
+            blob(CW * 0.22, 0.50, CW * 0.25, CH * 0.10, tints[1]);
+            blob(0, 0.40, CW * 0.29, CH * 0.11, tints[0]);
+            blob(-CW * 0.11, 0.57, CW * 0.24, CH * 0.09, tints[1]);
+            blob(CW * 0.13, 0.58, CW * 0.23, CH * 0.09, tints[2]);
+          } else {
+            blob(0, 0.43, CW * 0.29, CH * 0.11, tints[0]);
+            blob(-CW * 0.19, 0.51, CW * 0.23, CH * 0.09, tints[2]);
+            blob(CW * 0.19, 0.52, CW * 0.22, CH * 0.09, tints[1]);
+            blob(0, 0.59, CW * 0.21, CH * 0.08, tints[2]);
+          }
+          const fringe = (bx, by, rx, ry, cnt) => {
+            for (let k = 0; k < cnt; k++) {
+              const ang = (k / cnt) * Math.PI * 2 + (a + f) * 0.7;
+              const px = cx + bx + Math.cos(ang) * rx * 0.92;
+              const py = CH * by + Math.sin(ang) * ry * 1.05;
+              ctx.save(); ctx.translate(px, py); ctx.rotate(ang + (k % 2 ? 0.5 : -0.3));
+              ctx.fillStyle = k % 3 === 0 ? tints[2] : k % 3 === 1 ? tints[0] : tints[1];
+              ctx.beginPath(); ctx.ellipse(0, 0, 4.0, 1.9, 0, 0, Math.PI * 2); ctx.fill();
+              ctx.restore();
+            }
+          };
+          if (form === 'pine') fringe(0, 0.42, CW * 0.30, CH * 0.11, 13);
+          else if (form === 'wide') fringe(0, 0.48, CW * 0.37, CH * 0.13, 22);
+          else fringe(0, 0.49, CW * 0.31, CH * 0.14, 18);
+          ctx.globalCompositeOperation = 'source-atop';
+          const grad = ctx.createLinearGradient(0, CH * 0.26, 0, CH * 0.74);
+          grad.addColorStop(0, 'rgba(255,255,230,0.10)');
+          grad.addColorStop(1, 'rgba(10,25,12,0.20)');
+          ctx.fillStyle = grad; ctx.fillRect(0, 0, CW, CH);
+          ctx.restore();
+          ctx.restore();
+          continue;
+        }
         // trunk
         ctx.fillStyle = trunk;
         const tw = form === 'shrub' ? 5 : 7;
@@ -1984,12 +2552,15 @@ uniform float uTexOn;
         vertexShader: `
 uniform float uWind;
 attribute float aForm;
+attribute float aFade;
 varying vec2 vUv;
 varying float vFog;
 varying float vCol;
 varying float vShade;
 varying float vForm;
+varying float vFade;
 void main() {
+  vFade = aFade;
   vec4 wp = instanceMatrix * vec4(position, 1.0);
   vec3 o = instanceMatrix[3].xyz;
   float amp = max(wp.y, 0.0) * 0.035;
@@ -2004,7 +2575,28 @@ void main() {
   vForm = aForm;
   gl_Position = projectionMatrix * mv;
 }`,
-        fragmentShader: `
+        fragmentShader: this.style.realistic ? `
+uniform sampler2D uTex;
+uniform vec3 uFogColor;
+uniform float uFogNear;
+uniform float uFogFar;
+varying vec2 vUv;
+varying float vFog;
+varying float vCol;
+varying float vShade;
+varying float vForm;
+varying float vFade;
+void main() {
+  if (vFade <= 0.004) discard;
+  float base = mod(vCol, 4.0);
+  float i0 = floor(base + 0.5);
+  if (i0 > 3.5) i0 -= 4.0;
+  float c0 = vForm * 4.0 + i0;
+  vec4 c = texture2D(uTex, vec2((c0 + vUv.x) / 16.0, vUv.y));
+  if (c.a < 0.5) discard;
+  vec3 col = c.rgb * vShade;
+  gl_FragColor = vec4(mix(col, uFogColor, smoothstep(uFogNear, uFogFar, vFog)), vFade);
+}` : `
 uniform sampler2D uTex;
 uniform vec3 uFogColor;
 uniform float uFogNear;
@@ -2015,6 +2607,7 @@ varying float vFog;
 varying float vCol;
 varying float vShade;
 varying float vForm;
+varying float vFade;
 void main() {
   float base = mod(vCol, 4.0);
   float i0 = floor(base);
@@ -2030,6 +2623,8 @@ void main() {
   gl_FragColor = vec4(mix(col, uFogColor, smoothstep(uFogNear, uFogFar, vFog)), 1.0);
 }`,
         side: THREE.DoubleSide,
+        transparent: this.style.realistic,
+        depthWrite: true,
       });
       this.farMesh = new THREE.InstancedMesh(this.farTreeGeometry(), mat, 240);
       this.farMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -2042,7 +2637,12 @@ void main() {
       this.farForms = new Float32Array(240);
       const attr = new THREE.InstancedBufferAttribute(this.farForms, 1);
       this.farMesh.geometry.setAttribute('aForm', attr);
+      this.farFade = new Float32Array(240).fill(1);
+      const fattr = new THREE.InstancedBufferAttribute(this.farFade, 1);
+      fattr.setUsage(THREE.DynamicDrawUsage);
+      this.farMesh.geometry.setAttribute('aFade', fattr);
     }
+    this.farLod = this.style.realistic ? [] : null;
     if (!list.length) {
       this.farMesh.count = 0;
       this.farMesh.visible = false;
@@ -2055,11 +2655,23 @@ void main() {
     let n = 0;
     for (const it of list) {
       if (n >= 240) break;
-      const form = TREE_FORMS.includes(it.form) ? it.form : 'pine';
-      const size = TREE_SIZE[form];
+      let form = TREE_FORMS.includes(it.form) ? it.form : 'pine';
+      if (this.style.realistic && form !== 'wide' && form !== 'pine') form = 'round';
       const s = it.scale || 1;
+      const size = this.style.realistic
+        ? realTreeSize(form, s)
+        : { w: TREE_SIZE[form].w * s, h: TREE_SIZE[form].h * s };
       q.setFromAxisAngle(up, it.rot || 0);
-      m4.compose(new THREE.Vector3(it.x, 0, it.z), q, new THREE.Vector3(size.w * s, size.h * s, size.w * s));
+      const pos = new THREE.Vector3(it.x, 0, it.z);
+      const scale = new THREE.Vector3(size.w, size.h, size.w);
+      let hide = false;
+      if (this.style.realistic && it._state) {
+        const st = it._state;
+        hide = st.mix <= 0.01;
+        this.farFade[n] = hide ? 0 : st.mix;
+        this.farLod.push({ i: n, state: st, pos, quat: q.clone(), scale, lastMix: hide ? 0 : st.mix });
+      } else if (this.farFade) this.farFade[n] = 1;
+      m4.compose(pos, q, hide ? new THREE.Vector3(0, 0, 0) : scale);
       this.farMesh.setMatrixAt(n, m4);
       this.farForms[n] = TREE_FORMS.indexOf(form);
       n++;
@@ -2067,6 +2679,7 @@ void main() {
     this.farMesh.count = n;
     this.farMesh.instanceMatrix.needsUpdate = true;
     this.farMesh.geometry.attributes.aForm.needsUpdate = true;
+    if (this.farMesh.geometry.attributes.aFade) this.farMesh.geometry.attributes.aFade.needsUpdate = true;
   }
 
   // ---- grass -------------------------------------------------------------
@@ -2210,6 +2823,249 @@ void main() {
     return out;
   }
 
+  collectNear() {
+    const out = [];
+    for (const tv of this.tileViews.values()) {
+      if (tv.lodMeshes && tv.lodMeshes.length) {
+        for (const lm of tv.lodMeshes) {
+          for (const c of lm.caps) if (c.state.builtReal) out.push({ ...c.ref, _style: 'realistic' });
+        }
+      } else if (tv.near) for (const it of tv.near) out.push(it);
+    }
+    return out;
+  }
+
+  // Swap only the triangle index of one tile after a Realistic tree changes
+  // between real geometry and its far card. No vertices, light or saves move.
+  rebuildTileLodIndex(tv) {
+    for (const lm of tv.lodMeshes || []) {
+      let n = lm.baseIdx.length;
+      for (const c of lm.caps) if (c.state.builtReal) n += c.idx.length;
+      const arr = new Uint32Array(n);
+      arr.set(lm.baseIdx, 0);
+      let off = lm.baseIdx.length;
+      for (const c of lm.caps) {
+        if (!c.state.builtReal) continue;
+        arr.set(c.idx, off);
+        off += c.idx.length;
+      }
+      lm.solid.geometry.setIndex(new THREE.BufferAttribute(arr, 1));
+    }
+  }
+
+  // Realistic near/far tree switch with a short overlap. A tree keeps the far
+  // card while its real mesh appears under the opaque card; the card then
+  // fades over TREE_FADE_DIST of camera travel. Walking away fades the card in
+  // over the real tree first, and only then drops the real mesh.
+  updateTreeLod() {
+    const cp = this.camera.position;
+    const nearReal = this.nearTrees || Math.max(15, this.dist * 0.95);
+    const camStep = this.fadeCam ? Math.hypot(cp.x - this.fadeCam.x, cp.z - this.fadeCam.z) : 0;
+    if (!this.fadeCam) this.fadeCam = new THREE.Vector3();
+    this.fadeCam.copy(cp);
+    const dm = camStep / TREE_FADE_DIST;
+    const seen = new Set();
+    let lodChanged = false;
+    for (const tv of this.tileViews.values()) {
+      const lms = tv.lodMeshes;
+      if (!lms || !lms.length) continue;
+      let idxDirty = false;
+      for (const lm of lms) {
+        for (const c of lm.caps) {
+          const st = c.state;
+          if (seen.has(st)) continue;
+          seen.add(st);
+          const it = c.ref;
+          const inNear = Math.hypot(it.x - cp.x, it.z - cp.z) <= nearReal;
+          if (st.mix !== st.target && dm > 0) {
+            st.mix = st.target > st.mix ? Math.min(st.target, st.mix + dm) : Math.max(st.target, st.mix - dm);
+          }
+          if (!st.builtReal && inNear) {
+            st.builtReal = true; st.mix = 1; st.target = 0;
+            idxDirty = true; lodChanged = true;
+          } else if (st.builtReal) {
+            if (inNear) st.target = 0;
+            else {
+              st.target = 1;
+              if (st.mix >= 0.999) { st.builtReal = false; idxDirty = true; lodChanged = true; }
+            }
+          } else st.target = 1;
+        }
+      }
+      if (idxDirty) this.rebuildTileLodIndex(tv);
+    }
+    if (lodChanged) this.leafDirty = true;
+  }
+
+  updateFarCards() {
+    const lod = this.farLod;
+    if (!this.style.realistic || !lod || !this.farMesh) return;
+    const zero = new THREE.Vector3(0, 0, 0);
+    const m4 = new THREE.Matrix4();
+    let attrs = false;
+    for (const e of lod) {
+      const mix = e.state.mix;
+      const hidden = mix <= 0.01;
+      const wasHidden = e.lastMix <= 0.01;
+      if (!wasHidden && hidden) {
+        m4.compose(e.pos, e.quat, zero);
+        this.farMesh.setMatrixAt(e.i, m4);
+        this.farFade[e.i] = 0;
+        e.lastMix = mix; attrs = true;
+      } else if (hidden) {
+        if (mix !== e.lastMix) { this.farFade[e.i] = 0; e.lastMix = mix; attrs = true; }
+      } else if (wasHidden || Math.abs(mix - e.lastMix) > 0.001) {
+        if (wasHidden) {
+          m4.compose(e.pos, e.quat, e.scale);
+          this.farMesh.setMatrixAt(e.i, m4);
+        }
+        this.farFade[e.i] = mix;
+        e.lastMix = mix; attrs = true;
+      }
+    }
+    if (attrs) {
+      this.farMesh.instanceMatrix.needsUpdate = true;
+      const fa = this.farMesh.geometry.attributes.aFade;
+      if (fa) fa.needsUpdate = true;
+    }
+  }
+
+  // Cut-out leaf cards for near Realistic trees: a small alpha-cut leaf clump
+  // built from the leaf tile. They sit on the crown outline and add no vertices
+  // to the tile mesh, so baked light and old saves keep the same vertex count.
+  leafCardTexture() {
+    if (this.leafCardTex) return this.leafCardTex;
+    const S = 128;
+    const mask = document.createElement('canvas'); mask.width = mask.height = S;
+    const m = mask.getContext('2d');
+    m.fillStyle = '#fff';
+    const leaf = (x, y, len, wid, ang) => {
+      m.save(); m.translate(x, y); m.rotate(ang);
+      m.beginPath(); m.moveTo(len * 0.5, 0);
+      m.quadraticCurveTo(len * 0.1, wid, -len * 0.5, 0);
+      m.quadraticCurveTo(len * 0.1, -wid, len * 0.5, 0);
+      m.fill(); m.restore();
+    };
+    for (let i = 0; i < 30; i++) {
+      const ang = i * 2.39996;
+      const r = (i % 5) * 7.2 + 7;
+      leaf(64 + Math.cos(ang) * r * 0.9, 64 + Math.sin(ang) * r * 0.9, 21 + (i % 3) * 6, 5.5 + (i % 2) * 2, ang + 0.8);
+    }
+    for (let i = 0; i < 8; i++) leaf(64 + Math.cos(i * 1.7) * 8, 64 + Math.sin(i * 1.7) * 8, 24, 7, i * 0.9);
+    const src = document.createElement('canvas'); src.width = src.height = S;
+    const sc = src.getContext('2d');
+    const img = this.realTexU && this.realTexU.uTexLeaf && this.realTexU.uTexLeaf.value && this.realTexU.uTexLeaf.value.image;
+    if (img && img.width > 32) sc.drawImage(img, 0, 0, S, S);
+    else {
+      const gr = sc.createLinearGradient(0, 0, S, S);
+      gr.addColorStop(0, '#6b9a55'); gr.addColorStop(1, '#3d6438');
+      sc.fillStyle = gr; sc.fillRect(0, 0, S, S);
+    }
+    const sp = sc.getImageData(0, 0, S, S).data;
+    const md = m.getImageData(0, 0, S, S).data;
+    const out = document.createElement('canvas'); out.width = out.height = S;
+    const oc = out.getContext('2d'); const od = oc.createImageData(S, S);
+    for (let i = 0; i < S * S; i++) {
+      const g = sp[i * 4 + 1];
+      const f = Math.min(1.16, 0.52 + (g / 255) * 1.20) / 1.16;
+      const v = Math.max(0, Math.min(255, Math.round(f * 255)));
+      od.data[i * 4] = v; od.data[i * 4 + 1] = v; od.data[i * 4 + 2] = v;
+      od.data[i * 4 + 3] = md[i * 4 + 3];
+    }
+    oc.putImageData(od, 0, 0);
+    const tex = new THREE.CanvasTexture(out);
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+    this.leafCardTex = tex;
+    return tex;
+  }
+
+  buildLeafCards() {
+    if (!this.leafMesh) {
+      const mat = new THREE.MeshLambertMaterial({ map: this.leafCardTexture(), alphaTest: 0.4, side: THREE.DoubleSide });
+      const wind = this.windUniform;
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uWind = wind;
+        shader.vertexShader = 'uniform float uWind;\n' + shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+#ifdef USE_INSTANCING
+  vec3 iw = instanceMatrix[3].xyz;
+  float ph = iw.x * 0.45 + iw.z * 0.32;
+  transformed.x += sin(uWind * 1.35 + ph) * 0.055;
+  transformed.z += cos(uWind * 1.05 + ph * 1.3) * 0.035;
+#endif`,
+        );
+      };
+      mat.customProgramCacheKey = () => 'realLeafCutout';
+      this.leafMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, 240);
+      this.leafMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.leafMesh.frustumCulled = false;
+      this.leafMesh.castShadow = false;
+      this.leafMesh.receiveShadow = false;
+      this.leafMesh.count = 0;
+      this.scene.add(this.leafMesh);
+    } else {
+      const tex = this.leafCardTexture();
+      if (this.leafMesh.material.map !== tex) { this.leafMesh.material.map = tex; this.leafMesh.material.needsUpdate = true; }
+    }
+    const list = this.collectNear();
+    if (!list.length) { this.leafMesh.count = 0; this.leafMesh.visible = false; return; }
+    this.leafMesh.visible = true;
+    const pal = (this.style.leaf || ['#64855b', '#769668', '#55754e']).map((h) => {
+      const c = styleColour(h, 'realistic');
+      const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+      return new THREE.Color().setRGB((r / 255) * 0.66 * 0.80, (g / 255) * 0.96 * 0.80, (b / 255) * 0.50 * 0.80);
+    });
+    let n = 0;
+    const pos = new THREE.Vector3(), scl = new THREE.Vector3(), q = new THREE.Quaternion(), e = new THREE.Euler(), m4 = new THREE.Matrix4();
+    for (const it of list) {
+      if (n >= 236) break;
+      let form = it.form || 'round';
+      if (form !== 'wide' && form !== 'pine') form = 'round';
+      const s = it.scale || 1;
+      const size = realTreeSize(form, s);
+      const seed = it.seed || 0;
+      const rnd = (k) => {
+        const v = Math.sin(it.x * 12.9898 + it.z * 78.233 + seed * 37.719 + k * 19.19) * 43758.5453;
+        return v - Math.floor(v);
+      };
+      const cfg = form === 'wide'
+        ? { n: 7, cy: size.h * 0.74, rx: size.w * 0.42, ry: 1.12 * s, cw: size.w * 0.38, ch: size.h * 0.25 }
+        : form === 'pine'
+          ? { n: 4, cy: size.h * 0.76, rx: size.w * 0.36, ry: 0.62 * s, cw: size.w * 0.58, ch: size.h * 0.30 }
+          : { n: 6, cy: size.h * 0.73, rx: size.w * 0.38, ry: 0.90 * s, cw: size.w * 0.36, ch: size.h * 0.25 };
+      for (let j = 0; j < cfg.n; j++) {
+        const a = (j / cfg.n) * Math.PI * 2 + rnd(j * 3 + 1) * 0.5 + (it.rot || 0);
+        const rr = 0.68 + rnd(j * 3 + 2) * 0.12;
+        pos.set(it.x + Math.cos(a) * cfg.rx * rr, cfg.cy + (j % 2 ? 0.18 : -0.08) * cfg.ry + (rnd(j * 3 + 3) - 0.5) * 0.35 * cfg.ry, it.z + Math.sin(a) * cfg.rx * rr);
+        e.set((rnd(j + 11) - 0.5) * 0.35, Math.PI / 2 - a, (rnd(j + 17) - 0.5) * 0.3, 'YXZ');
+        q.setFromEuler(e);
+        scl.set(cfg.cw * (0.9 + rnd(j + 23) * 0.25), cfg.ch * (0.9 + rnd(j + 29) * 0.25), 1);
+        m4.compose(pos, q, scl);
+        this.leafMesh.setMatrixAt(n, m4);
+        this.leafMesh.setColorAt(n, pal[Math.floor(rnd(j + 31) * 3) % 3]);
+        n++;
+        if (n >= 236) break;
+      }
+      if (n < 236) {
+        e.set(-Math.PI / 2 + (rnd(41) - 0.5) * 0.2, rnd(43) * Math.PI * 2, (rnd(47) - 0.5) * 0.2, 'YXZ');
+        q.setFromEuler(e);
+        scl.set(cfg.rx * 1.40, cfg.rx * 1.12, 1);
+        pos.set(it.x + (rnd(51) - 0.5) * 0.3 * s, cfg.cy + cfg.ry * 0.78 + (rnd(53) - 0.5) * 0.15 * s, it.z + (rnd(57) - 0.5) * 0.3 * s);
+        m4.compose(pos, q, scl);
+        this.leafMesh.setMatrixAt(n, m4);
+        this.leafMesh.setColorAt(n, pal[Math.floor(rnd(59) * 3) % 3]);
+        n++;
+      }
+    }
+    this.leafMesh.count = n;
+    this.leafMesh.instanceMatrix.needsUpdate = true;
+    if (this.leafMesh.instanceColor) this.leafMesh.instanceColor.needsUpdate = true;
+  }
+
   // ---- camera ------------------------------------------------------------
   updateCamera() {
     if (this.follow) {
@@ -2250,8 +3106,13 @@ void main() {
       if (this.camera.position.y < 1.2) this.camera.position.y = 1.2;
       this.camera.lookAt(this.target);
     }
-    // keep the one shadow light tight around the view
-    this.sun.position.set(this.target.x - 12, 24, this.target.z + 10);
+    // keep the one shadow light tight around the view. Realistic uses the
+    // same sun direction as the bake; other styles keep their old light.
+    if (this.styleKey === 'realistic') {
+      this.sun.position.set(this.target.x + SUN_DIR.x * 24, SUN_DIR.y * 24, this.target.z + SUN_DIR.z * 24);
+    } else {
+      this.sun.position.set(this.target.x - 12, 24, this.target.z + 10);
+    }
     this.sun.target.position.copy(this.target);
     this.sun.target.updateMatrixWorld();
     // the fill light comes from the opposite side
@@ -2356,8 +3217,10 @@ void main() {
       this.takenRing.material.opacity = 0.9 * a;
       if (t >= 1.15) { this.takenT = -1; this.takenRing.visible = false; }
     }
+    this.updateCamera();
     // load the tiles around the camera, drop the ones that scrolled away
     this.syncWorld(world);
+    if (this.styleKey === 'realistic') this.updateTreeLod();
     const moved = Math.hypot(this.target.x - this.builtAt.x, this.target.z - this.builtAt.z);
     const camMoved = this.builtAtCam ? Math.hypot(this.camera.position.x - this.builtAtCam.x, this.camera.position.z - this.builtAtCam.z) : 0;
     if (this.grassDirty || moved > 2.5) {
@@ -2366,9 +3229,14 @@ void main() {
     }
     if (this.farDirty || moved > 5 || camMoved > 7) {
       this.buildFarTrees(this.collectFar());
+      if (this.styleKey === 'realistic') { this.buildLeafCards(); this.leafDirty = false; }
       if (!this.builtAtCam) this.builtAtCam = new THREE.Vector3();
       this.builtAtCam.copy(this.camera.position);
       this.farDirty = false;
+    }
+    if (this.styleKey === 'realistic') {
+      if (this.leafDirty) { this.buildLeafCards(); this.leafDirty = false; }
+      this.updateFarCards();
     }
     this.styleUniforms.uTime.value = this.time;
     for (const tv of this.tileViews.values()) tv.mat.uniforms.uTime.value = this.time;
@@ -2385,10 +3253,33 @@ void main() {
     } else {
       this.styleRing.visible = false;
     }
-    this.updateCamera();
     if (this.skyDome.visible) this.skyDome.position.copy(this.camera.position);
-    // the shadow catcher follows the camera, one tile at a time
+    // the old real-time shadow catcher follows the camera, one tile at a time,
+    // but a fully baked Realistic view uses only the baked ground shadows
+    const shadowSoft = this.styleKey === 'chicago' || this.styleKey === 'greywater' || this.styleKey === 'realistic';
+    this.shadowCatcher.visible = shadowSoft && !this.groundFullyBaked();
     this.shadowCatcher.position.set(Math.round(this.target.x / WORLD) * WORLD, 0.012, Math.round(this.target.z / WORLD) * WORLD);
+    // Realistic draws its shadow map once, then reuses it while the view moves.
+    // Redraw only after a tile, light or style change, or when the target has
+    // moved more than TREE_SHADOW_STEP. Walk mode uses the same static map.
+    this.renderPlayerShadow();
+    const sm = this.renderer.shadowMap;
+    if (this.styleKey === 'realistic' && this.shadows) {
+      sm.autoUpdate = false;
+      let redraw = this.shadowDirty;
+      this.shadowDirty = false;
+      if (!this.shadowAt) {
+        this.shadowAt = new THREE.Vector2(this.target.x, this.target.z);
+        redraw = true;
+      } else if (Math.hypot(this.target.x - this.shadowAt.x, this.target.z - this.shadowAt.y) > TREE_SHADOW_STEP) {
+        this.shadowAt.set(this.target.x, this.target.z);
+        redraw = true;
+      }
+      if (redraw || !this.sun.shadow.map) sm.needsUpdate = true;
+    } else {
+      sm.autoUpdate = true;
+      this.shadowAt = null;
+    }
     this.renderer.render(this.scene, this.camera);
     this.stats = {
       calls: this.renderer.info.render.calls,

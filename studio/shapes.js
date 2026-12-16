@@ -37,6 +37,11 @@ export class Mesh {
     this.edgeW = style.paperEdgeWidth || 0.05;
     this.paperUV = [];
     this.quadCount = 0;
+    // far tree cards: still write vertices (baked light and old saves stay
+    // matched to the same vertex count), but skip the index triangles.
+    this.skipIdx = false;
+    // optional per-tree index capture for Realistic near/far LOD swaps
+    this.captureIdx = null;
     // low-poly: neighbouring triangles take slightly different tones, and no
     // piece is thinner than one visible line
     this.faceJitter = style.faceJitter || 0;
@@ -47,6 +52,10 @@ export class Mesh {
     this.realMats = [];
     this.realSurf = 0;
     this.winFrames = 0;
+    // baked corner light: one value per vertex, filled by the save-time bake.
+    // baked = true skips the pass 3 painted contact bands for this mesh.
+    this.light = [];
+    this.baked = false;
   }
   origin(x, y, z, yaw) { this.ox = x; this.oy = y; this.oz = z; this.yaw = yaw || 0; return this; }
   _w(p) {
@@ -129,6 +138,7 @@ export class Mesh {
         this.sway.push(sw ? Math.max(0, P[1] - swY) * sw : 0);
         if (this.realistic) this.realMats.push(this.realSurf);
       }
+      if (this.realistic) this.light.push(0);
     }
     if (this.paper) {
       // per vertex: distance along the piece, and the size of the piece
@@ -136,7 +146,8 @@ export class Mesh {
       const hgt = Math.hypot(D[0] - A[0], D[1] - A[1], D[2] - A[2]);
       this.paperUV.push(0, 0, wdt, hgt, wdt, 0, wdt, hgt, wdt, hgt, wdt, hgt, 0, hgt, wdt, hgt);
     }
-    this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    if (this.captureIdx) this.captureIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    if (!this.skipIdx) this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     if (this.outline) {
       const ctr = center
         ? this._w(center)
@@ -259,8 +270,10 @@ export class Mesh {
       this.nor.push(n[0], n[1], n[2]);
       this.col.push(rgb[0], rgb[1], rgb[2]);
       this.sway.push(sw ? Math.max(0, p[1] - swY) * sw : 0);
+      if (this.realistic) { this.realMats.push(this.realSurf); this.light.push(0); }
     }
-    this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    if (this.captureIdx) this.captureIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    if (!this.skipIdx) this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
     this.quadCount++;
   }
   ctri(A, B, C, hex, n) {
@@ -406,6 +419,80 @@ export class Mesh {
         const P = (t, a) => [cx + Math.sin(t) * Math.cos(a) * r, cy + Math.cos(t) * r * sy, cz + Math.sin(t) * Math.sin(a) * r];
         this.quad(P(t0, a0), P(t0, a1), P(t1, a1), P(t1, a0), hex, ctr);
       }
+    }
+    return this;
+  }
+  // Realistic tree crown lump: a rounded ellipsoid with smooth normals and
+  // uneven edges. seg 6 x 2 bands = 36 triangles, so a whole crown stays low.
+  lump(cx, cy, cz, rx, ry, rz, hex, seg = 6, bands = 3, seed = 0, jitter = 0.09, yaw = 0) {
+    const n = Math.max(4, seg), nb = Math.max(2, bands);
+    const cyaw = Math.cos(yaw || 0), syaw = Math.sin(yaw || 0);
+    const hash = (k) => {
+      const v = Math.sin((seed + 1) * 12.9898 + k * 78.233) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    const rings = [];
+    for (let i = 1; i <= nb; i++) {
+      const theta = (i / (nb + 1)) * Math.PI;
+      const y = Math.cos(theta), rr = Math.sin(theta);
+      const row = [];
+      for (let j = 0; j < n; j++) {
+        const a = (j / n) * Math.PI * 2;
+        const pert = 1 + (hash(i * 13 + j * 7) - 0.5) * jitter;
+        const lx = Math.cos(a) * rr * rx * pert;
+        const ly = y * ry * pert;
+        const lz = Math.sin(a) * rr * rz * pert;
+        let nx = lx / (rx * rx), ny = ly / (ry * ry), nz = lz / (rz * rz);
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        nx /= nl; ny /= nl; nz /= nl;
+        row.push({
+          p: [cx + lx * cyaw - lz * syaw, cy + ly, cz + lx * syaw + lz * cyaw],
+          n: [nx * cyaw - nz * syaw, ny, nx * syaw + nz * cyaw],
+        });
+      }
+      rings.push(row);
+    }
+    const top = { p: [cx, cy + ry, cz], n: [0, 1, 0] };
+    const bot = { p: [cx, cy - ry, cz], n: [0, -1, 0] };
+    for (let j = 0; j < n; j++) {
+      const j1 = (j + 1) % n;
+      const a = rings[0][j], b = rings[0][j1];
+      this.cquad([top.p, a.p, b.p, top.p], hex, [top.n, a.n, b.n, top.n]);
+      for (let i = 0; i < nb - 1; i++) {
+        const c = rings[i][j], d = rings[i][j1], e = rings[i + 1][j1], f = rings[i + 1][j];
+        this.cquad([c.p, d.p, e.p, f.p], hex, [c.n, d.n, e.n, f.n]);
+      }
+      const g = rings[nb - 1][j], h = rings[nb - 1][j1];
+      this.cquad([g.p, bot.p, bot.p, h.p], hex, [g.n, bot.n, bot.n, h.n]);
+    }
+    return this;
+  }
+  // Realistic tree branch: a tapered tube between two points with smooth
+  // radial normals. Its ends sit inside the trunk and the crown lump.
+  branch(ax, ay, az, bx, by, bz, r0, r1, hex, seg = 5) {
+    const n = Math.max(3, seg);
+    let dx = bx - ax, dy = by - ay, dz = bz - az;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    dx /= len; dy /= len; dz /= len;
+    let ux, uy, uz;
+    if (Math.abs(dy) < 0.9) { ux = -dz; uy = 0; uz = dx; } else { ux = 1; uy = 0; uz = 0; }
+    const ul = Math.hypot(ux, uy, uz) || 1;
+    ux /= ul; uy /= ul; uz /= ul;
+    const vx = dy * uz - dz * uy, vy = dz * ux - dx * uz, vz = dx * uy - dy * ux;
+    const ring = (cx, cy, cz, r) => {
+      const out = [];
+      for (let j = 0; j < n; j++) {
+        const a = (j / n) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        const nx = ux * ca + vx * sa, ny = uy * ca + vy * sa, nz = uz * ca + vz * sa;
+        out.push({ p: [cx + nx * r, cy + ny * r, cz + nz * r], n: [nx, ny, nz] });
+      }
+      return out;
+    };
+    const A = ring(ax, ay, az, r0), B = ring(bx, by, bz, r1);
+    for (let j = 0; j < n; j++) {
+      const j1 = (j + 1) % n;
+      this.cquad([A[j].p, A[j1].p, B[j1].p, B[j].p], hex,
+        [A[j].n, A[j1].n, B[j1].n, B[j].n]);
     }
     return this;
   }
@@ -880,6 +967,17 @@ export const TREE_SIZE = {
   pine: { h: 3.8, w: 2.1 },
   shrub: { h: 1.35, w: 1.5 },
 };
+export const REAL_TREE_SIZE = {
+  // Realistic trees are three clearly different street kinds: a big old shade
+  // tree, a medium round tree and a thin young tree.
+  wide: { h: 5.8, w: 5.0 },
+  round: { h: 4.3, w: 3.3 },
+  pine: { h: 3.3, w: 1.6 },
+};
+export function realTreeSize(form, scale = 1) {
+  const m = REAL_TREE_SIZE[form] || REAL_TREE_SIZE.round;
+  return { h: m.h * scale, w: m.w * scale };
+}
 
 // Season patches change the leaves of a tree or a bush: warm orange, red and
 // brown in autumn, dark and thin in winter, fresh green in spring. The colours
@@ -900,11 +998,107 @@ function leafColour(style, item) {
 export function addSnow(m, item, style) {
   const s = item.scale || 1;
   const form = item.form || 'pine';
+  if (style && style.realistic) {
+    const size = realTreeSize(form, s);
+    m.origin(item.x, 0, item.z, item.rot || 0);
+    m.sphere(0, size.h * 0.93, 0, size.w * 0.26, '#eef3f5', 6, 3, 0.4);
+    m.origin(0, 0, 0, 0);
+    return;
+  }
   const size = TREE_SIZE[form] || TREE_SIZE.round;
   const r = (form === 'wide' ? 0.66 : form === 'shrub' ? 0.4 : 0.52) * s;
   m.origin(item.x, 0, item.z, item.rot || 0);
   m.sphere(0, size.h * s * 0.84, 0, r, '#eef3f5', 7, 3, 0.4);
   m.origin(0, 0, 0, 0);
+}
+
+// Realistic tree: tapered trunk and root flare, thick branches that leave the
+// trunk and end inside the crown lumps, and 5 to 8 rounded lumps. Leaf tile
+// (realSurf 9) and bark tile (realSurf 10) give the surfaces detail; aLight from
+// the pass 4 bake lights the sun side and darkens the underside and the base.
+function addRealTree(m, item, style, form, s, leaf) {
+  const rnd = (n) => {
+    const v = Math.sin(item.x * 12.9898 + item.z * 78.233 + (item.seed || 0) * 37.719 + n * 19.19) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const kind = form === 'wide' ? 'wide' : form === 'pine' ? 'pine' : 'round';
+  const cfg = kind === 'wide' ? {
+    trunkR: 0.34, trunkTop: 0.16, trunkH: 3.15, seg: 6,
+    lumps: [
+      [0, 4.55, 0, 1.55, 1.25, 1.50],
+      [1.35, 4.10, 0.20, 1.15, 1.05, 1.20],
+      [-1.35, 4.15, -0.20, 1.15, 1.05, 1.20],
+      [0.25, 4.00, 1.35, 1.15, 1.00, 1.05],
+      [-0.25, 3.90, -1.35, 1.15, 1.00, 1.05],
+      [1.15, 3.35, -0.85, 0.95, 0.85, 0.95],
+      [-1.15, 3.35, 0.85, 0.95, 0.85, 0.95],
+      [0.10, 3.25, 0.30, 1.00, 0.85, 1.00],
+    ],
+    branches: [[1, 2.25, 0.14], [2, 2.45, 0.15], [3, 2.70, 0.13], [4, 2.92, 0.12]],
+  } : kind === 'round' ? {
+    trunkR: 0.20, trunkTop: 0.10, trunkH: 2.25, seg: 6,
+    lumps: [
+      [0, 3.35, 0, 1.05, 0.95, 1.00],
+      [0.85, 3.05, 0.15, 0.80, 0.75, 0.80],
+      [-0.85, 3.10, -0.15, 0.82, 0.75, 0.80],
+      [0.25, 2.95, 0.85, 0.78, 0.70, 0.72],
+      [-0.20, 2.85, -0.85, 0.78, 0.70, 0.72],
+      [0.55, 2.55, -0.45, 0.65, 0.60, 0.65],
+      [-0.50, 2.60, 0.50, 0.65, 0.60, 0.65],
+    ],
+    branches: [[1, 1.55, 0.075], [2, 1.75, 0.075], [3, 1.95, 0.065]],
+  } : {
+    trunkR: 0.085, trunkTop: 0.045, trunkH: 1.55, seg: 5,
+    lumps: [
+      [0, 2.75, 0, 0.50, 0.55, 0.50],
+      [0.32, 2.35, 0.12, 0.45, 0.45, 0.45],
+      [-0.30, 2.30, -0.12, 0.45, 0.45, 0.45],
+      [0.25, 1.95, -0.22, 0.42, 0.40, 0.42],
+      [-0.22, 1.90, 0.25, 0.42, 0.40, 0.42],
+    ],
+    branches: [[1, 1.20, 0.035], [2, 1.35, 0.032]],
+  };
+  const tr = cfg.trunkR * s, tt = cfg.trunkTop * s, th = cfg.trunkH * s;
+  // bark surface tag 10; the root flare is darker, and the baked ground light
+  // darkens the foot of the trunk further
+  m.realSurf = 10;
+  m.cylinder(0, 0, 0, tr * 1.22, 0.34 * s, cfg.seg, shade(style.trunk, -0.16), tr);
+  m.cylinder(0, 0.30 * s, 0, tr, th - 0.30 * s, cfg.seg, style.trunk, tt);
+  for (const [li, y, br] of cfg.branches) {
+    const L = cfg.lumps[li];
+    m.branch(0, y * s, 0, L[0] * s, L[1] * s, L[2] * s,
+      br * s, br * 0.45 * s, style.trunk, 5);
+  }
+  m.swing = 0.022 * s;
+  m.swingY = th * 0.75;
+  m.realSurf = 9;
+  // Deepen the style leaf colour toward fresh green so the crowns do not read
+  // chalky under the strong Realistic daylight; autumn/spring stay warm/bright.
+  const lh = leaf.replace('#', '').slice(0, 6);
+  const lr = parseInt(lh.slice(0, 2), 16), lg = parseInt(lh.slice(2, 4), 16), lb = parseInt(lh.slice(4, 6), 16);
+  const gc = (v, f) => Math.max(0, Math.min(255, Math.round(v * f))).toString(16).padStart(2, '0');
+  const green = '#' + gc(lr, 0.66) + gc(lg, 0.96) + gc(lb, 0.50);
+  const colors = [shade(green, -0.05), shade(green, 0.08), shade(green, -0.15)];
+  for (let i = 0; i < cfg.lumps.length; i++) {
+    const L = cfg.lumps[i];
+    const jx = (rnd(i * 5 + 1) - 0.5) * 0.32 * s;
+    const jy = (rnd(i * 5 + 2) - 0.5) * 0.34 * s;
+    const jz = (rnd(i * 5 + 3) - 0.5) * 0.32 * s;
+    const rf = 0.88 + rnd(i * 5 + 4) * 0.26;
+    const ryf = 0.88 + rnd(i * 5 + 5) * 0.26;
+    const seed = Math.floor(rnd(i * 7 + 9) * 1000) + i * 13;
+    const yaw = rnd(i * 9 + 11) * Math.PI * 2;
+    const hex = colors[Math.floor(rnd(i * 3 + 17) * 3) % 3];
+    // Thin young tree: build all 5 lumps (same vertices for baked light and old
+    // saves) but draw only the top 3, so the crown is cheaper everywhere.
+    const prevSkip = m.skipIdx;
+    if (kind === 'pine' && i >= 3) m.skipIdx = true;
+    m.lump(L[0] * s + jx, L[1] * s + jy, L[2] * s + jz,
+      L[3] * s * rf, L[4] * s * ryf, L[5] * s * rf, hex, 5, 2, seed, 0.13, yaw);
+    m.skipIdx = prevSkip;
+  }
+  m.swing = 0;
+  m.realSurf = 0;
 }
 
 // Paper: the outline of one cut card. A leaf layer is a flat card of this shape.
@@ -926,6 +1120,11 @@ export function addTree(m, item, style) {
   const leaf2 = shade(leaf, 0.12);
   const leaf3 = shade(leaf, -0.1);
   m.origin(item.x, 0, item.z, item.rot || 0);
+  if (style.realistic) {
+    addRealTree(m, item, style, form, item.scale || 1, leaf);
+    m.origin(0, 0, 0, 0);
+    return;
+  }
   // the crown bends in the wind, the trunk barely moves
   const sway = 0.026;
 

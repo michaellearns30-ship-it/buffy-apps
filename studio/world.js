@@ -94,6 +94,10 @@ export class Tile {
     this.items = [];
     this.seedCount = 1;
     this.style = undefined;      // optional look for this tile; inherits the world default
+    // baked corner light (pass 4): compact strings saved with the tile
+    this.vlight = undefined;     // solid corner light, RLE base64
+    this.vlightN = 0;            // number of solid corners the string holds
+    this.glight = undefined;     // ground corner light, RLE base64
     this.dirty = true;
   }
 
@@ -125,6 +129,9 @@ export class Tile {
       items: this.items.slice(),
       seedCount: this.seedCount,
       style: this.style,
+      vlight: this.vlight,
+      vlightN: this.vlightN,
+      glight: this.glight,
     };
   }
   restore(s) {
@@ -134,6 +141,9 @@ export class Tile {
     this.items = s.items.slice();
     this.seedCount = s.seedCount || 1;
     this.style = s.style;
+    this.vlight = s.vlight;
+    this.vlightN = s.vlightN || 0;
+    this.glight = s.glight;
     this.dirty = true;
   }
 
@@ -547,6 +557,8 @@ export class Tile {
       }),
     };
     if (this.style) out.s = packStyle(this.style);
+    if (this.vlight) { out.vl = this.vlight; out.vn = this.vlightN || 0; }
+    if (this.glight) out.gl = this.glight;
     return out;
   }
 
@@ -556,6 +568,9 @@ export class Tile {
     this.season = Array.isArray(data.season) ? unrle(data.season, N * N) : new Uint8Array(N * N);
     this.walls = new Map((data.walls || []).map(([k, kind, axis]) => [k, { kind: kind === 0 ? 'wall' : 'fence', axis }]));
     this.style = data.s != null ? unpackStyle(data.s) : undefined;
+    this.vlight = typeof data.vl === 'string' ? data.vl : undefined;
+    this.vlightN = data.vn | 0;
+    this.glight = typeof data.gl === 'string' ? data.gl : undefined;
     this.items = (data.items || []).map((it) => {
       const item = {
         kind: it.k, x: it.x, z: it.z, rot: it.r || 0, scale: it.s || 1, seed: this.seedCount++,

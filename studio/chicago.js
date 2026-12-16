@@ -88,14 +88,14 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
   // Realistic contact shading: a short soft gradient on the wall under a
   // window sill, canopy, stoop or eave. Two vertex colours, no extra light.
   const contactFront = (x, yTop, z, w, h, hexBottom, hexTop, surf) => {
-    if (!realistic) return;
+    if (!realistic || m.baked) return;
     const prev = m.realSurf;
     m.realSurf = surf;
     m.quad([x - w / 2, yTop - h, z], [x + w / 2, yTop - h, z], [x + w / 2, yTop, z], [x - w / 2, yTop, z], hexBottom, undefined, hexTop);
     m.realSurf = prev;
   };
   const contactSide = (sx, xw, yTop, z, w, h, hexBottom, hexTop, surf) => {
-    if (!realistic) return;
+    if (!realistic || m.baked) return;
     const prev = m.realSurf;
     m.realSurf = surf;
     const x = xw + sx * 0.006;
@@ -989,7 +989,7 @@ export function addChicagoHouse(m, item, era, style, w, d, fh, H, r, seed) {
     // photo facade already carries its own eave, so only its sides get one.
     const useFacade = era.id === 'chi_bungalow' && era.houseType === 'bungalow';
     const sideSurf = useFacade ? 8 : surf;
-    if (surf === 1 || surf === 2 || surf === 4 || sideSurf === 8) {
+    if (!m.baked && (surf === 1 || surf === 2 || surf === 4 || sideSurf === 8)) {
       const wall = era.wall;
       const dark = shade(wall, -0.45);
       const prev = m.realSurf;

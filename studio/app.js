@@ -1220,12 +1220,21 @@ function bakePayload() {
   return { v: BAKE_VERSION, size: BAKE_SIZE, tiles };
 }
 
-function saveNow() {
+function writeSave() {
   const payload = { w: world.toJSON(), style: normalizeStyleKey(world.defaultStyle || state.style) };
   const bk = bakePayload();
   if (bk) payload.bake = bk;
   localStorage.setItem(savedKey(), JSON.stringify(payload));
   return payload;
+}
+
+// Saving bakes the light first when the Realistic style is in use, then writes
+// the map and the baked numbers together. Other styles save as they did before.
+async function saveNow() {
+  if (normalizeStyleKey(world.defaultStyle || state.style) === 'realistic') {
+    await runBake({ save: false });
+  }
+  return writeSave();
 }
 
 function applyMapBake(data) {
@@ -1249,20 +1258,26 @@ function dropBakeNear(tx, tz) {
   let changed = false;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const t = world.tiles.get(world.key(tx + dx, tz + dz));
-    if (t && (t.bake || t.bakeDecoded)) {
+    if (!t) continue;
+    if (t.bake || t.bakeDecoded || t.vlight || t.glight) {
       delete t.bake;
       delete t.bakeDecoded;
+      delete t.vlight;
+      t.vlightN = 0;
+      delete t.glight;
+      t.dirty = true;
       changed = true;
     }
   }
-  if (changed) view.refreshBakes(world);
+  if (changed) { view.dirty = true; view.refreshBakes(world); }
   return changed;
 }
 
-async function runBake() {
-  if (baking) return;
+async function runBake(opts = {}) {
+  const doSave = opts.save !== false;
+  if (baking) return null;
   const tiles = bakeTileList();
-  if (!tiles.length) { showBakeSign('No tiles to bake', false, 2200); return; }
+  if (!tiles.length) { if (!opts.quiet) showBakeSign('No tiles to bake', false, 2200); return null; }
   baking = true;
   bakeCancel = false;
   bakeInfo = null;
@@ -1270,35 +1285,70 @@ async function runBake() {
   hideBeverlyAsk();
   const t0 = performance.now();
   const all = [...world.tiles.values()];
-  const done = [];
+  const perTileMs = [];
+  const old = new Map();
+  let bytes = 0, solidBytes = 0, groundBytes = 0, verts = 0, groundVerts = 0, baked = 0;
   try {
-    for (let i = 0; i < tiles.length; i++) {
-      if (bakeCancel) { showBakeSign('Bake stopped — map not changed', false, 2600); return; }
-      showBakeSign(`Baking light… tile ${i + 1} of ${tiles.length}`, true);
-      await yieldTurn();                      // let the sign show before the work
-      if (bakeCancel) { showBakeSign('Bake stopped — map not changed', false, 2600); return; }
-      const tile = tiles[i];
+    showBakeSign(`Baking light… ${tiles.length} tiles`, false);
+    await yieldTurn();                      // let the sign show before the work
+    if (bakeCancel) { showBakeSign('Bake stopped — map not changed', false, 2600); return null; }
+    // One synchronous pass over the loaded tiles. Realistic tiles get per-corner
+    // solid and ground light; other styles keep the old PNG ground bake.
+    const work0 = performance.now();
+    for (const tile of tiles) {
+      const tv = view.tileViews.get(tile.key);
+      if (!tv) continue;
+      old.set(tile.key, {
+        bake: tile.bake, bakeDecoded: tile.bakeDecoded,
+        vlight: tile.vlight, vlightN: tile.vlightN, glight: tile.glight,
+      });
       const t1 = performance.now();
-      const src = bakeSources(world, tile, all);
-      const px = bakeTilePixels(tile, src);
-      const url = encodeBake(px);
-      done.push({ tile, px, url, ms: performance.now() - t1 });
-      await yieldTurn();                      // let the phone breathe between tiles
+      if (view.tileStyleKey(tile) === 'realistic') {
+        const r = view.bakeTileLight(tile, tv, all);
+        solidBytes += r.solidBytes;
+        groundBytes += r.groundBytes;
+        bytes += r.solidBytes + r.groundBytes;
+        verts += r.verts;
+        groundVerts += r.groundVerts;
+        baked++;
+        perTileMs.push(r.ms);
+      } else {
+        const src = bakeSources(world, tile, all);
+        const px = bakeTilePixels(tile, src);
+        const url = encodeBake(px);
+        tile.bake = url;
+        tile.bakeDecoded = px;
+        bytes += url.length;
+        perTileMs.push(performance.now() - t1);
+      }
     }
-    if (bakeCancel) { showBakeSign('Bake stopped — map not changed', false, 2600); return; }
-    // every tile finished: only now is the map and the save changed
-    let bytes = 0;
-    for (const r of done) {
-      r.tile.bake = r.url;
-      r.tile.bakeDecoded = r.px;
-      bytes += r.url.length;
-    }
+    const workMs = Math.round(performance.now() - work0);
     view.refreshBakes(world);
     let saved = true;
-    try { saveNow(); } catch (e) { saved = false; }
+    if (doSave) { try { writeSave(); } catch (e) { saved = false; } }
     const ms = Math.round(performance.now() - t0);
-    bakeInfo = { ms, tiles: done.length, bytes, perTileMs: done.map((r) => Math.round(r.ms)), saved };
-    showBakeSign(`Light baked and ${saved ? 'saved' : 'ready (could not save)'} — ${done.length} tiles, ${Math.round(bytes / 1024)} KB`, false, 3600);
+    bakeInfo = {
+      ms, tiles: perTileMs.length, bytes, perTileMs: perTileMs.map((v) => Math.round(v)),
+      saved, solidBytes, groundBytes, verts, groundVerts, workMs, baked,
+    };
+    showBakeSign(`Light baked${saved && doSave ? ' and saved' : ''} — ${perTileMs.length} tiles, ${Math.round(bytes / 1024)} KB`, false, 3600);
+    return bakeInfo;
+  } catch (e) {
+    // put the old light back if the bake failed part way
+    for (const [key, o] of old) {
+      const t = world.tiles.get(key);
+      if (!t) continue;
+      if (o.bake !== undefined) t.bake = o.bake; else delete t.bake;
+      if (o.bakeDecoded !== undefined) t.bakeDecoded = o.bakeDecoded; else delete t.bakeDecoded;
+      if (o.vlight !== undefined) t.vlight = o.vlight; else delete t.vlight;
+      t.vlightN = o.vlightN || 0;
+      if (o.glight !== undefined) t.glight = o.glight; else delete t.glight;
+      t.dirty = true;
+    }
+    view.refreshBakes(world);
+    view.syncWorld(world);
+    showBakeSign('Bake failed — map not changed', false, 3000);
+    return null;
   } finally {
     baking = false;
   }
@@ -1308,17 +1358,33 @@ function clearAllBake() {
   if (baking) return { tiles: 0, stored: false };
   let n = 0;
   for (const t of world.tiles.values()) {
-    if (t.bake || t.bakeDecoded) { delete t.bake; delete t.bakeDecoded; n++; }
+    if (t.bake || t.bakeDecoded || t.vlight || t.glight) {
+      delete t.bake;
+      delete t.bakeDecoded;
+      delete t.vlight;
+      t.vlightN = 0;
+      delete t.glight;
+      t.dirty = true;
+      n++;
+    }
   }
   view.refreshBakes(world);
+  view.syncWorld(world);
   // strip the bake from the saved copy on this phone; the saved map itself stays
   let stored = false;
   try {
     const raw = localStorage.getItem(savedKey());
     if (raw) {
       const data = JSON.parse(raw);
-      if (data && data.bake) {
-        delete data.bake;
+      let hit = false;
+      if (data && data.bake) { delete data.bake; hit = true; }
+      if (data && data.w && data.w.tiles) {
+        for (const key of Object.keys(data.w.tiles)) {
+          const t = data.w.tiles[key];
+          if (t && (t.vl || t.gl)) { delete t.vl; delete t.vn; delete t.gl; hit = true; }
+        }
+      }
+      if (hit) {
         localStorage.setItem(savedKey(), JSON.stringify(data));
         stored = true;
       }
@@ -1355,9 +1421,9 @@ const actions = {
     updateStylePanel();
     toast('Sample street loaded');
   },
-  save() {
+  async save() {
     try {
-      saveNow();
+      await saveNow();
       toast('Saved on this device');
     } catch (e) { toast('Could not save here'); }
   },

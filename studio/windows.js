@@ -250,7 +250,7 @@ function drawRectWindow(m, wall, u, y, gw, gh, off, trim, glass, glassSurf = 0) 
   // frame: top, bottom, left, right strips
   faceQuad(m, wall, u - hw - B, y + hh, u + hw + B, y + hh + B, off, trim);
   faceQuad(m, wall, u - hw - B, y - hh - B, u + hw + B, y - hh, off, trim);
-  if (glassSurf === 7) {
+  if (glassSurf === 7 && !m.baked) {
     // Realistic: two short stepped bands under the sill read as contact shade
     faceQuad(m, wall, u - hw - B, y - hh - B - 0.03, u + hw + B, y - hh - B, off, shade(trim, -0.55));
     faceQuad(m, wall, u - hw - B, y - hh - B - 0.09, u + hw + B, y - hh - B - 0.03, off, shade(trim, -0.25));
@@ -272,7 +272,7 @@ function drawArchWindow(m, wall, u, y, gw, gh, off, trim, glass, glassSurf = 0) 
   const ro = r + B;
   // side and bottom frame strips
   faceQuad(m, wall, u - ro, bottom - B, u + ro, bottom, off, trim);
-  if (glassSurf === 7) {
+  if (glassSurf === 7 && !m.baked) {
     faceQuad(m, wall, u - ro, bottom - B - 0.03, u + ro, bottom - B, off, shade(trim, -0.55));
     faceQuad(m, wall, u - ro, bottom - B - 0.09, u + ro, bottom - B - 0.03, off, shade(trim, -0.25));
   }
