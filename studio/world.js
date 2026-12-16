@@ -5,6 +5,7 @@
 
 import { ERAS, ERA_BY_ID, packStyle, unpackStyle, normalizeStyleKey } from './art.js';
 import { packWindows, unpackWindows } from './windows.js';
+import { treeRadius, treeTrunkRadius, treeHitsBuilding, treeHitsTree, treeHitsProp, buildingFootprint, PROP_CLEAR } from './clearance.js';
 
 export const N = 256;               // cells per tile side
 export const WORLD = 64;            // tile side in units
@@ -262,6 +263,68 @@ export class Tile {
     return true;
   }
 
+  // A tree fits when its whole crown stays clear of every building, fence,
+  // prop and other tree in this tile. Used while a tile makes itself, before
+  // the world around it exists.
+  treeFitsLocal(x, z, form, scale, skip) {
+    const tree = { kind: 'tree', x, z, form, scale, season: 0 };
+    for (const it of this.items) {
+      if (it === skip) continue;
+      if (it.kind === 'build') {
+        if (treeHitsBuilding(tree, buildingFootprint(it))) return false;
+      } else if (it.kind === 'tree') {
+        if (treeHitsTree(tree, it)) return false;
+      } else if (PROP_CLEAR[it.kind] != null) {
+        if (treeHitsProp(tree, it)) return false;
+      }
+    }
+    const tr = treeTrunkRadius(tree);
+    for (const [key] of this.walls) {
+      const [wx, wz] = this.cellCenter(key % N, Math.floor(key / N));
+      if (Math.hypot(wx - x, wz - z) < tr + 0.16) return false;
+    }
+    return true;
+  }
+
+  // Move one tree to the nearest clear patch of grass, flower or dirt in this
+  // tile. Returns false when the tile has no room, so the caller can remove it.
+  moveTreeLocal(tree) {
+    const form = tree.form, scale = tree.scale;
+    let best = null, bestScore = Infinity;
+    for (let rad = 0.6; rad <= 12; rad += 0.4) {
+      const steps = 16;
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const nx = tree.x + Math.cos(a) * rad, nz = tree.z + Math.sin(a) * rad;
+        const [ncx, ncz] = this.toCell(nx, nz);
+        if (ncx < 1 || ncz < 1 || ncx >= N - 1 || ncz >= N - 1) continue;
+        const surf = this.cell(ncx, ncz);
+        if (surf !== SURF.GRASS && surf !== SURF.FLOWER && surf !== SURF.DIRT) continue;
+        if (!this.treeFitsLocal(nx, nz, form, scale, tree)) continue;
+        // Prefer a spot on the same row as the old tree, so a row of trees
+        // stays a row instead of bunching at the nearest gap.
+        const score = Math.hypot(nx - tree.x, nz - tree.z) + Math.abs(nz - tree.z) * 1.2;
+        if (score < bestScore) { bestScore = score; best = [nx, nz]; }
+      }
+    }
+    if (!best) return false;
+    tree.x = best[0]; tree.z = best[1];
+    this.dirty = true;
+    return true;
+  }
+
+  resolveTreeOverlaps() {
+    let moved = 0, removed = 0;
+    for (const tree of [...this.items]) {
+      if (tree.kind !== 'tree') continue;
+      if (this.treeFitsLocal(tree.x, tree.z, tree.form, tree.scale, tree)) continue;
+      if (this.moveTreeLocal(tree)) moved++;
+      else { this.items = this.items.filter((it) => it !== tree); removed++; }
+    }
+    if (moved || removed) this.dirty = true;
+    return { moved, removed };
+  }
+
   addItem(kind, x, z, extra) {
     const item = { kind, x, z, rot: extra && extra.rot ? extra.rot : 0, scale: extra && extra.scale ? extra.scale : 1, seed: this.seedCount++ };
     if (kind === 'tree') item.form = (extra && extra.form) || '';
@@ -371,6 +434,7 @@ export class Tile {
       const i2 = cz * N + cx;
       if (this.cells[i2] === SURF.GRASS && r() < 0.06) this.cells[i2] = SURF.FLOWER;
     }
+    this.resolveTreeOverlaps();
     this.dirty = true;
   }
 
@@ -460,6 +524,7 @@ export class Tile {
       const i2 = cz * N + cx;
       if (this.cells[i2] === SURF.GRASS && Math.random() < 0.06) this.cells[i2] = SURF.FLOWER;
     }
+    this.resolveTreeOverlaps();
     this.dirty = true;
   }
 
@@ -581,6 +646,19 @@ export class World {
   has(tx, tz) { return this.tiles.has(this.key(tx, tz)); }
   tileAt(x, z) { return this.tile(Math.floor((x + HALF) / WORLD), Math.floor((z + HALF) / WORLD)); }
   tileOf(x, z) { return [Math.floor((x + HALF) / WORLD), Math.floor((z + HALF) / WORLD)]; }
+
+  // Tiles that are already in memory, without making new ones. Used when a
+  // saved map is cleaned up, so loading a map never grows the map.
+  loadedNear(x, z, r) {
+    const out = [];
+    const [x0, z0] = this.tileOf(x - r, z - r);
+    const [x1, z1] = this.tileOf(x + r, z + r);
+    for (let tz = z0; tz <= z1; tz++) for (let tx = x0; tx <= x1; tx++) {
+      const t = this.tiles.get(this.key(tx, tz));
+      if (t) out.push(t);
+    }
+    return out;
+  }
 
   // the tiles that must stay loaded around a point: a 3 by 3 block, so the
   // screen never shows a gap and a tile arrives long before it is seen
@@ -743,6 +821,93 @@ export class World {
     }
     return changed;
   }
+  // A tree fits when its whole crown stays clear of every loaded building,
+  // fence, prop and other tree. `loadedOnly` avoids making new tiles while a
+  // saved map is cleaned up.
+  treeFits(x, z, form, scale, opts = {}) {
+    const tree = { kind: 'tree', x, z, form, scale, season: opts.season || 0 };
+    const r = treeRadius(tree);
+    const tiles = opts.loadedOnly ? this.loadedNear(x, z, r + 1.5) : this.near(x, z, r + 1.5);
+    for (const t of tiles) {
+      for (const it of t.items) {
+        if (it === opts.skip) continue;
+        if (it.kind === 'build') {
+          if (treeHitsBuilding(tree, buildingFootprint(it))) return false;
+        } else if (it.kind === 'tree') {
+          if (treeHitsTree(tree, it)) return false;
+        } else if (PROP_CLEAR[it.kind] != null) {
+          if (treeHitsProp(tree, it)) return false;
+        }
+      }
+      const tr = treeTrunkRadius(tree);
+      for (const [key] of t.walls) {
+        const [wx, wz] = t.cellCenter(key % N, Math.floor(key / N));
+        if (Math.hypot(wx - x, wz - z) < tr + 0.16) return false;
+      }
+    }
+    return true;
+  }
+
+  // Move one tree to the nearest clear patch of grass, flower or dirt in its
+  // own tile. Returns false when there is no room, so the caller can remove it.
+  moveTreeWorld(tree, tile) {
+    const form = tree.form, scale = tree.scale;
+    let best = null, bestScore = Infinity;
+    for (let rad = 0.6; rad <= 12; rad += 0.4) {
+      const steps = 16;
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const nx = tree.x + Math.cos(a) * rad, nz = tree.z + Math.sin(a) * rad;
+        const [ncx, ncz] = tile.toCell(nx, nz);
+        if (ncx < 1 || ncz < 1 || ncx >= N - 1 || ncz >= N - 1) continue;
+        const surf = tile.cell(ncx, ncz);
+        if (surf !== SURF.GRASS && surf !== SURF.FLOWER && surf !== SURF.DIRT) continue;
+        if (!this.treeFits(nx, nz, form, scale, { skip: tree, loadedOnly: true })) continue;
+        // Keep the tree on its old row where possible. A row of street trees
+        // then moves back into the yards as a row, not into one corner.
+        const score = Math.hypot(nx - tree.x, nz - tree.z) + Math.abs(nz - tree.z) * 1.2;
+        if (score < bestScore) { bestScore = score; best = [nx, nz]; }
+      }
+    }
+    if (!best) return false;
+    tree.x = best[0]; tree.z = best[1];
+    tile.dirty = true;
+    return true;
+  }
+
+  // A new building pushes every tree out of its footprint and eaves. Trees move
+  // to the nearest clear yard spot; only a tree with no room at all is removed.
+  relocateTreesNear(building) {
+    const box = buildingFootprint(building);
+    const reach = Math.hypot(box.hw, box.hd) + 3;
+    let moved = 0, removed = 0;
+    for (const t of this.near(building.x, building.z, reach)) {
+      for (const tree of [...t.items]) {
+        if (tree.kind !== 'tree' || !treeHitsBuilding(tree, box)) continue;
+        const snap = t.snapshot();
+        if (this.moveTreeWorld(tree, t)) moved++;
+        else { t.items = t.items.filter((it) => it !== tree); removed++; }
+        this.mark(t, snap);
+      }
+    }
+    return { moved, removed };
+  }
+
+  // Clean every loaded tile after a map load or a generated tile. This is what
+  // keeps Beverly full: trees move to nearby yards and strips, not vanish.
+  resolveTreeOverlaps() {
+    let moved = 0, removed = 0;
+    for (const t of this.tiles.values()) {
+      for (const tree of [...t.items]) {
+        if (tree.kind !== 'tree') continue;
+        if (this.treeFits(tree.x, tree.z, tree.form, tree.scale, { skip: tree, loadedOnly: true })) continue;
+        if (this.moveTreeWorld(tree, t)) moved++;
+        else { t.items = t.items.filter((it) => it !== tree); removed++; t.dirty = true; }
+      }
+    }
+    return { moved, removed };
+  }
+
   addItem(kind, x, z, extra) {
     const t = this.tileAt(x, z);
     const snap = this.snapOf(t);
@@ -817,6 +982,7 @@ export class World {
       throw new Error('Not a Studio world');
     }
     if (!this.tiles.size) this.tile(0, 0);
+    else this.resolveTreeOverlaps();
   }
 }
 

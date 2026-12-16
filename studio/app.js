@@ -724,7 +724,7 @@ const TAKEN_TEXT = 'Taken — there is something here.';
 let takenLast = { t: -1e9, x: 0, z: 0 };
 let hintTimer = 0;
 
-function takenAt(x, z) {
+function takenAt(x, z, opts = {}) {
   const [cx, cz] = world.tileAt(x, z).toCell(x, z);
   if (world.wallsAt(x, z)) return true;
   for (const it of world.items) {
@@ -732,6 +732,8 @@ function takenAt(x, z) {
       if (Math.hypot(it.x - x, it.z - z) < 1.6) return true;
       continue;
     }
+    // A building may be placed over a tree: the tree is moved out afterwards.
+    if (opts.ignoreTrees && it.kind === 'tree') continue;
     const t = world.tileAt(it.x, it.z);
     const [ix, iz] = t.toCell(it.x, it.z);
     if (t === world.tileAt(x, z) && ix === cx && iz === cz) return true;
@@ -760,9 +762,10 @@ function placeItem(x, z, first) {
     for (const it of world.items) {
       if (it.kind === 'build' && Math.hypot(it.x - x, it.z - z) < 3.4) { refuse(x, z); return; }
     }
-    if (takenAt(x, z)) { refuse(x, z); return; }
+    if (takenAt(x, z, { ignoreTrees: true })) { refuse(x, z); return; }
     if (first) pushOnce();
-    world.addItem('build', x, z, { floors: state.floors, era: state.era, style: state.style });
+    const building = world.addItem('build', x, z, { floors: state.floors, era: state.era, style: state.style });
+    world.relocateTreesNear(building);
     view.dirty = true;
     return;
   }
@@ -770,10 +773,13 @@ function placeItem(x, z, first) {
   for (const it of world.items) {
     if (it.kind === state.tool && Math.hypot(it.x - x, it.z - z) < spacing) { refuse(x, z); return; }
   }
-  if (takenAt(x, z)) { refuse(x, z); return; }
-  if (first) pushOnce();
   const scale = itemScale(state.tool);
   const form = state.tool === 'tree' ? state.treeForm : '';
+  // A tree needs its whole crown clear of houses, fences, cars, lamps and
+  // other trees, not just the one cell under its trunk.
+  if (state.tool === 'tree' && !world.treeFits(x, z, form, scale)) { refuse(x, z); return; }
+  if (takenAt(x, z)) { refuse(x, z); return; }
+  if (first) pushOnce();
   world.addItem(state.tool, x, z, { rot: Math.random() * Math.PI * 2, scale, form, style: state.style });
   view.dirty = true;
 }
