@@ -1283,6 +1283,46 @@ varying vec3 vWN;
       shader.uniforms.uPlayerShadowMap = this.playerShadowU.map;
       shader.uniforms.uPlayerShadowMat = this.playerShadowU.mat;
       shader.uniforms.uPlayerShadowOn = this.playerShadowU.on;
+      shader.uniforms.uSunDir = this.sunDirU;
+      shader.uniforms.uCamPos = this.camPosU;
+      const glassBlock = `  if (glass && ra < 0.5) {
+    // sky-dome reflection on window glass, with a small sun glint that
+    // follows SUN_DIR and the camera view. Base glass stays faintly visible.
+    vec3 Vv = uCamPos - vWPos;
+    vec3 V = Vv * inversesqrt(max(dot(Vv, Vv), 1e-4));
+    vec2 rip = vec2(sin(vWPos.y * 4.0 + vWPos.z * 2.5), sin(vWPos.x * 3.5 + vWPos.y * 2.0)) * 0.035;
+    vec3 Ng = rN + vec3(rip.x, rip.y, rip.x * 0.5);
+    Ng *= inversesqrt(dot(Ng, Ng));
+    vec3 R = reflect(-V, Ng);
+    vec3 S = uSunDir;
+    float up = clamp(R.y, 0.0, 1.0);
+    float down = clamp(-R.y * 1.6, 0.0, 1.0);
+    vec3 sky = mix(vec3(0.843, 0.886, 0.902), vec3(0.561, 0.702, 0.800), smoothstep(0.0, 0.55, up));
+    sky = mix(sky, vec3(0.20, 0.23, 0.24), down);
+    float ndv = clamp(dot(V, rN), 0.0, 1.0);
+    float fres = 1.0 - ndv;
+    vec2 rh = R.xz / max(length(R.xz), 1e-4);
+    vec2 sh = S.xz / max(length(S.xz), 1e-4);
+    float sunFace = max(dot(rh, sh), 0.0);
+    float refl = mix(0.20, 0.58, fres * fres) * mix(1.0, 0.45, down);
+    refl *= 0.72 + 0.28 * sunFace;
+    float gu = abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x;
+    float fold = 0.5 + 0.5 * sin(gu * 26.0 + sin(vWPos.y * 3.0) * 1.4);
+    vec3 behind = rBase * (0.86 + 0.14 * fold);
+    gl_FragColor.rgb = mix(behind, sky, refl);
+    float sd = max(dot(R, S), 0.0);
+    float s2 = sd * sd;
+    float s4 = s2 * s2;
+    float s8 = s4 * s4;
+    float s16 = s8 * s8;
+    float s32 = s16 * s16;
+    float s64 = s32 * s32;
+    float s128 = s64 * s64;
+    float s256 = s128 * s128;
+    float s512 = s256 * s256;
+    float glint = s512 * s256 * s64;
+    gl_FragColor.rgb += vec3(1.0, 0.95, 0.82) * glint * (0.45 + 0.35 * fres);
+  }`;
       shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nattribute float aReal;\nattribute float aLight;\nvarying float vReal;\nvarying float vSway;\nvarying float vLight;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n' + shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -1310,6 +1350,8 @@ uniform float uTreeTexOn;
 uniform sampler2D uPlayerShadowMap;
 uniform mat4 uPlayerShadowMat;
 uniform float uPlayerShadowOn;
+uniform vec3 uSunDir;
+uniform vec3 uCamPos;
 ` + shader.fragmentShader.replace(
         '#include <fog_fragment>',
         `vec3 rN = normalize(vWN);
@@ -1394,15 +1436,8 @@ uniform float uPlayerShadowOn;
       gl_FragColor.rgb *= (0.90 + sh * 0.16) * (1.0 - max(edge * 0.28, cut * 0.18));
     }
   }
-  // cheap fake glass shine: one soft diagonal band and a gentle top lift.
-  // No reflection pass and no extra quad.
-  if (glass && ra < 0.5) {
-    float gu = abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x;
-    float gd = fract((gu + vWPos.y * 0.65) * 0.8);
-    float band = smoothstep(0.0, 0.08, gd) * (1.0 - smoothstep(0.08, 0.22, gd));
-    float lift = clamp((vWPos.y - 0.15) * 0.7, 0.0, 1.0);
-    gl_FragColor.rgb += vec3(0.13, 0.16, 0.18) * band * 0.65 + vec3(0.03, 0.04, 0.05) * lift;
-  }
+  // window glass reflection (sky, sun glint, view angle), no extra pass.
+${glassBlock}
   // Baked corner light: a face toward the sun is lighter, the foot of a wall
   // is darker than the top, and a corner or recess is darker than a flat wall.
   // A tile with no bake keeps the pass 3 painted damp and contact bands.
