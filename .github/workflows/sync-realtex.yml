@@ -1,0 +1,26 @@
+name: Sync Realistic photo textures
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sync-realtex.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch live studio files
+        run: |
+          set -e
+          mkdir -p studio/textures
+          for f in view.js shapes.js chicago.js; do curl -fsSL "https://ember-3d-dnb0ac.freebuff.site/studio/$f" -o "studio/$f"; done
+          for f in brick greystone asphalt sidewalk grass shingles; do curl -fsSL "https://ember-3d-dnb0ac.freebuff.site/studio/textures/$f.jpg" -o "studio/textures/$f.jpg"; done
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add studio/view.js studio/shapes.js studio/chicago.js studio/textures
+          git diff --cached --quiet || git commit -m "Sync Realistic photo textures and shading"
+          git push
