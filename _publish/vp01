@@ -1,0 +1,136 @@
+renderer.getRenderTarget();
++    const prevOverride = this.scene.overrideMaterial;
++    const prevAuto = renderer.shadowMap.autoUpdate;
++    const prevNeeds = renderer.shadowMap.needsUpdate;
++    renderer.getClearColor(this._psClear);
++    const prevAlpha = renderer.getClearAlpha();
++    this.scene.overrideMaterial = this.playerShadowDepthMat;
++    renderer.setRenderTarget(this.playerShadowRT);
++    renderer.setClearColor(0xffffff, 1);
++    renderer.shadowMap.autoUpdate = false;
++    renderer.shadowMap.needsUpdate = false;
++    renderer.render(this.scene, cam);
++    renderer.setRenderTarget(prevRT);
++    renderer.setClearColor(this._psClear, prevAlpha);
++    this.scene.overrideMaterial = prevOverride;
++    renderer.shadowMap.autoUpdate = prevAuto;
++    renderer.shadowMap.needsUpdate = prevNeeds;
++    u.on.value = 1;
++    this.playerShadowCostMs = performance.now() - t0;
++  }
++
+   // ---- solids ------------------------------------------------------------
+   geometryFrom(pos, nor, col, idx, sway, paperUv, realMats, light) {
+     const g = new THREE.BufferGeometry();
+@@ -1106,6 +1211,9 @@
+       shader.uniforms.uTexBark = rt.uTexBark;
+       shader.uniforms.uTexOn = rt.uTexOn;
+       shader.uniforms.uTreeTexOn = rt.uTreeTexOn;
++      shader.uniforms.uPlayerShadowMap = this.playerShadowU.map;
++      shader.uniforms.uPlayerShadowMat = this.playerShadowU.mat;
++      shader.uniforms.uPlayerShadowOn = this.playerShadowU.on;
+       shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nattribute float aReal;\nattribute float aLight;\nvarying float vReal;\nvarying float vSway;\nvarying float vLight;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n' + shader.vertexShader.replace(
+         '#include <begin_vertex>',
+         `#include <begin_vertex>
+@@ -1130,6 +1238,9 @@
+ uniform sampler2D uTexBark;
+ uniform float uTexOn;
+ uniform float uTreeTexOn;
++uniform sampler2D uPlayerShadowMap;
++uniform mat4 uPlayerShadowMat;
++uniform float uPlayerShadowOn;
+ ` + shader.fragmentShader.replace(
+         '#include <fog_fragment>',
+         `vec3 rN = normalize(vWN);
+@@ -1238,6 +1349,18 @@
+     gl_FragColor.rgb *= 1.0 - contact * 0.26;
+   }
+   gl_FragColor.rgb *= 0.97 + clamp(rN.y, 0.0, 1.0) * 0.055;
++  if (uPlayerShadowOn > 0.5) {
++    vec4 psc = uPlayerShadowMat * vec4(vWPos, 1.0);
++    if (psc.x > 0.002 && psc.x < 0.998 && psc.y > 0.002 && psc.y < 0.998 && psc.z > 0.0 && psc.z < 1.0) {
++      vec4 pt = texture2D(uPlayerShadowMap, psc.xy);
++      float pd = dot(pt, vec4(0.99609375, 0.0038909912, 0.0000151982, 0.0000000596));
++      float sh = 1.0 - step(psc.z - 0.002, pd);
++      vec2 pe = min(psc.xy, 1.0 - psc.xy);
++      sh *= smoothstep(0.0, 0.12, min(pe.x, pe.y));
++      sh *= 1.0 - smoothstep(0.12, 0.45, abs(rN.y));
++      gl_FragColor.rgb *= 1.0 - sh * 0.36;
++    }
++  }
+   #include <fog_fragment>`,
+       );
+     };
+@@ -1433,6 +1556,7 @@
+     const cp = this.camera.position;
+     if (!this.builtAtCam) this.builtAtCam = new THREE.Vector3().copy(cp);
+     const far = [];
++    const near = [];
+     // a tree, bush or building takes the season of the patch it stands in, but
+     // only where the patch is strong enough to read
+     const seasonOf = (it) => {
+@@ -1448,22 +1572,45 @@
+         const sel = this.windowSel && this.windowSel.item === it ? this.windowSel.index : -1;
+         addBuilding(group(sk), { ...it, eraDef: eraOf(it), season, _winSel: sel }, style);
+       } else if (it.kind === 'tree') {
+-        // Trees beyond the near distance use the flat far cards. Realistic
+-        // still writes the full tree vertices (so baked light and old saves
+-        // keep the same vertex list) but drops the far tree index triangles.
+-        const isFar = Math.hypot(it.x - cp.x, it.z - cp.z) > (sk === 'realistic' ? nearReal : nearDist);
+-        if (sk === 'realistic' && isFar) {
++        if (sk === 'realistic') {
++          // Realistic: keep every tree's vertex block (baked light and old
++          // saves stay aligned) and its triangle list, then choose which
++          // trees are real by swapping the tile index buffer. Switching is
++          // cheap enough to run at the exact switch distance while walking.
+           const m = group(sk);
++          const d = Math.hypot(it.x - cp.x, it.z - cp.z);
++          const inNear = d <= nearReal;
++          let st = this.treeLod.get(it);
++          if (!st) {
++            st = { builtReal: inNear, mix: inNear ? 0 : 1, target: inNear ? 0 : 1 };
++            this.treeLod.set(it, st);
++          } else if (!st.builtReal && inNear) {
++            st.builtReal = true; st.mix = 1; st.target = 0;
++          } else if (st.builtReal) {
++            if (inNear) st.target = 0;
++            else { st.target = 1; if (st.mix >= 0.999) st.builtReal = false; }
++          } else st.target = 1;
++          const prevSkip = m.skipIdx, prevCap = m.captureIdx;
+           m.skipIdx = true;
++          m.captureIdx = [];
+           addTree(m, { ...it, season }, style);
+           if (season === 2) addSnow(m, it, style);
+-          m.skipIdx = false;
+-          far.push({ ...it, _style: sk });
+-        } else if (sk !== 'realistic' && isFar) far.push({ ...it, _style: sk });
+-        else {
+-          const m = group(sk);
+-          addTree(m, { ...it, season }, style);
+-          if (season === 2) addSnow(m, it, style);
++          const cap = new Uint32Array(m.captureIdx);
++          m.captureIdx = prevCap;
++          m.skipIdx = prevSkip;
++          if (!m.treeCaps) m.treeCaps = [];
++          m.treeCaps.push({ ref: it, state: st, idx: cap });
++          far.push({ ...it, _style: sk, _ref: it, _state: st });
++          if (st.builtReal) near.push({ ...it, _style: sk });
++        } else {
++          // Other looks: trees beyond the near distance use flat far cards.
++          const isFar = Math.hypot(it.x - cp.x, it.z - cp.z) > nearDist;
++          if (isFar) far.push({ ...it, _style: sk });
++          else {
++            const m = group(sk);
++            addTree(m, { ...it, season }, style);
++            if (season === 2) addSnow(m, it, style);
++          }
+         }
+       } else if (it.kind === 'bush') addBush(group(sk), { ...it, season }, style);
+       else if (it.kind === 'rock') addRock(group(sk), it, style);
+@@ -1543,11 +1690,13 @@
+       m.realSurf = prev;
+     }
+     tv.far = far;
++    tv.near = near;
+     for (const mesh of tv.solids || []) { this.scene.remove(mesh); mesh.geometry.dispose(); }
+     for (const mesh of tv.outlines || []) { this.scene.remove(m
