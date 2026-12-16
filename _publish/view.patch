@@ -1,0 +1,70 @@
+--- studio/view.js
++++ studio/view.js
+@@ -59,6 +59,8 @@
+ uniform vec3 g1, g2, g3, g4, g5, g6;
+ uniform vec3 uFogColor;
+ uniform float uFogNear, uFogFar;
++uniform vec3 uSunDir;
++uniform vec3 uCamPos;
+ varying vec2 vUv;
+ varying vec2 vGPos;
+ varying float vDepth;
+@@ -244,16 +246,26 @@
+         float pr = 0.15 + fract(pc.x * 0.53 + pc.y * 0.31) * 0.10;
+         float pl = length(pd);
+         float pm = 1.0 - smoothstep(pr * 0.62, pr, pl);
++        // dark wet rim just outside the water edge, soft on both sides
++        float rim = smoothstep(pr * 0.78, pr * 0.98, pl) * (1.0 - smoothstep(pr * 0.98, pr * 1.14, pl));
++        base *= 1.0 - rim * 0.30;
+         if (pm > 0.002) {
++          // view vector from this ground point to the camera
++          vec3 V = normalize(vec3(uCamPos.x - vGPos.x, uCamPos.y, uCamPos.z - vGPos.y));
++          // more sky when looking along the road, less when looking down
++          float skyAmt = mix(0.42, 0.72, 1.0 - clamp(V.y, 0.0, 1.0));
+           vec3 sky = mix(uFogColor, vec3(0.80, 0.88, 0.93), 0.35);
++          sky = mix(sky, vec3(0.56, 0.70, 0.80), clamp(V.y, 0.0, 1.0) * 0.35);
+           base = mix(base, base * 0.62, pm * 0.55);
+-          base = mix(base, sky, pm * 0.58);
+-          vec2 gl = pd - vec2(-0.035, 0.02);
+-          float glint = 1.0 - smoothstep(0.0, pr * 0.30, length(gl * vec2(1.0, 1.7)));
++          base = mix(base, sky, pm * skyAmt);
++          // sun glint follows the real sun direction and the camera view
++          vec2 rip = vec2(sin(vGPos.x * 3.1 + uTime * 0.7), cos(vGPos.y * 2.7 - uTime * 0.5)) * 0.028;
++          vec3 N = normalize(vec3(rip.x, 1.0, rip.y));
++          vec3 R = reflect(-V, N);
++          float sd = max(dot(R, normalize(uSunDir)), 0.0);
++          float glint = pow(sd, 120.0);
+           glint *= 0.75 + 0.25 * sin(vGPos.x * 2.7 + vGPos.y * 3.1 + uTime * 0.6);
+-          base += vec3(1.0, 0.97, 0.86) * glint * pm * 0.72;
+-          float rim = smoothstep(pr * 0.72, pr * 0.92, pl) * (1.0 - smoothstep(pr * 0.92, pr, pl));
+-          base *= 1.0 - rim * 0.18 * pm;
++          base += vec3(1.0, 0.97, 0.86) * glint * pm * 1.25;
+         }
+       }
+       vec2 cf = fract(uv * uN);
+@@ -594,6 +606,8 @@
+     this.tileViews = new Map();
+     // how many tiles stay loaded around the camera: 1 means a 3 by 3 block
+     this.loadRadius = 1;
++    this.sunDirU = { value: new THREE.Vector3(SUN_DIR.x, SUN_DIR.y, SUN_DIR.z) };
++    this.camPosU = { value: new THREE.Vector3() };
+     this.initRealTextures();
+     this.styleUniforms = this.makeStyleUniforms();
+ 
+@@ -801,6 +815,8 @@
+       uFogColor: { value: new THREE.Color(s.fog) },
+       uFogNear: { value: s.fogNear },
+       uFogFar: { value: s.fogFar },
++      uSunDir: this.sunDirU,
++      uCamPos: this.camPosU,
+     };
+     this.applyStyleUniformValues(u, styleKey);
+     return u;
+@@ -3241,6 +3257,7 @@
+       if (t >= 1.15) { this.takenT = -1; this.takenRing.visible = false; }
+     }
+     this.updateCamera();
++    this.camPosU.value.copy(this.camera.position);
+     // load the tiles around the camera, drop the ones that scrolled away
+     this.syncWorld(world);
+     if (this.styleKey === 'realistic') this.updateTreeLod();
