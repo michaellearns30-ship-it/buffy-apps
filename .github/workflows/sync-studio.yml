@@ -1,0 +1,20 @@
+name: Sync studio puddles
+on: push
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch and commit
+        run: |
+          set -euo pipefail
+          patch -p0 < _publish/view.patch
+          echo "e8881b29f0152978ebc1d50ef1d8bc85445251a7f2ede099c31197db0a6ff36b  studio/view.js" | sha256sum -c -
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add studio/view.js
+          git rm -r _publish .github/workflows/sync-studio.yml
+          git commit -m "Add Realistic wet-road puddles to studio"
+          git push origin HEAD:main

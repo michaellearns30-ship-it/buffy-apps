@@ -1,0 +1,32 @@
+--- studio/view.js
++++ studio/view.js
+@@ -233,6 +233,29 @@
+     // line on wide roads only. The lane mask is a tiny per-tile texture built
+     // once on the CPU; nothing extra is drawn in the frame.
+     if (id > 1.5 && id < 2.5) {
++      // shallow wet-road puddles: a few soft oval patches on the asphalt.
++      // They show the pale sky colour and a small sun glint; no extra draw.
++      vec2 pc = floor(vGPos / 6.5);
++      vec2 pf = fract(vGPos / 6.5) - 0.5;
++      float ph = mod(pc.x + pc.y, 3.0);
++      if (ph < 1.5) {
++        vec2 po = vec2(fract(pc.x * 0.37 + pc.y * 0.19), fract(pc.x * 0.23 + pc.y * 0.41)) - 0.5;
++        vec2 pd = (pf - po * 0.42) * vec2(1.0, 1.0 + fract(pc.x * 0.17 + pc.y * 0.29) * 0.55);
++        float pr = 0.15 + fract(pc.x * 0.53 + pc.y * 0.31) * 0.10;
++        float pl = length(pd);
++        float pm = 1.0 - smoothstep(pr * 0.62, pr, pl);
++        if (pm > 0.002) {
++          vec3 sky = mix(uFogColor, vec3(0.80, 0.88, 0.93), 0.35);
++          base = mix(base, base * 0.62, pm * 0.55);
++          base = mix(base, sky, pm * 0.58);
++          vec2 gl = pd - vec2(-0.035, 0.02);
++          float glint = 1.0 - smoothstep(0.0, pr * 0.30, length(gl * vec2(1.0, 1.7)));
++          glint *= 0.75 + 0.25 * sin(vGPos.x * 2.7 + vGPos.y * 3.1 + uTime * 0.6);
++          base += vec3(1.0, 0.97, 0.86) * glint * pm * 0.72;
++          float rim = smoothstep(pr * 0.72, pr * 0.92, pl) * (1.0 - smoothstep(pr * 0.92, pr, pl));
++          base *= 1.0 - rim * 0.18 * pm;
++        }
++      }
+       vec2 cf = fract(uv * uN);
+       float kerb = 0.0, seam = 0.0;
+       if (idL > 2.5 && idL < 3.5) {
