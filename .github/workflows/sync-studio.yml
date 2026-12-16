@@ -1,0 +1,20 @@
+name: Sync studio window glass pass 15
+on: push
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch and commit
+        run: |
+          set -euo pipefail
+          patch -p0 < _publish/view.patch
+          echo "18284d3e2085eead4a2af0c16274fe2b5ca3f7f201ea974fda184dd2f20122de  studio/view.js" | sha256sum -c -
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add studio/view.js
+          git rm -r _publish .github/workflows/sync-studio.yml
+          git commit -m "Add Realistic window glass reflection and sun glint"
+          git push origin HEAD:main
