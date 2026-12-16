@@ -1,0 +1,15 @@
+--- studio/view.js
++++ studio/view.js
+@@ -2696,8 +2696,10 @@
+     };
+     quad([-0.5, 0, 0], [0.5, 0, 0], [0.5, 1, 0], [-0.5, 1, 0], 0, 0, 1, 1);
+     quad([0, 0, -0.5], [0, 0, 0.5], [0, 1, 0.5], [0, 1, -0.5], 0, 0, 1, 1);
+-    // a small flat cap, so a far tree still reads as a tree when seen from above
+-    quad([-0.26, 0.84, -0.26], [0.26, 0.84, -0.26], [0.26, 0.84, 0.26], [-0.26, 0.84, 0.26], 0.2, 0.62, 0.8, 0.86);
++    // a small flat cap, so a far tree still reads as a tree when seen from above.
++    // Realistic cards draw their crown lower than the card top, so this cap would
++    // float above the crown; Realistic leaves it out.
++    if (!this.style.realistic) quad([-0.26, 0.84, -0.26], [0.26, 0.84, -0.26], [0.26, 0.84, 0.26], [-0.26, 0.84, 0.26], 0.2, 0.62, 0.8, 0.86);
+     const g = new THREE.BufferGeometry();
+     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
