@@ -439,12 +439,15 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
   const baySide = item.form === 'l' ? -1 : 1;
   const floors = item.floors || 2;
 
-  // ---- brick bungalow: low hipped roof, front dormer, porch steps, wide front bay
+  // ---- brick bungalow: low and wide, raised basement, low hipped roof with
+  // wide overhangs, front dormer, porch with steps, wide front bay next to the
+  // door, limestone trim
   if (era.houseType === 'bungalow') {
-    // red brick bungalow: the whole front wall carries the house-front photo;
-    // tan bungalows and every other style keep the projecting bay
+    // red brick bungalow: the main front wall carries the house-front photo;
+    // the projecting bay is still real geometry beside the photo door.
     const useFacade = realistic && era.id === 'chi_bungalow';
-    const xBay = baySide * (-w * 0.17);
+    const bw = useFacade ? w * 0.46 : w * 0.56;
+    const xBay = useFacade ? baySide * w * 0.25 : baySide * w * 0.17;
     const xDoor = useFacade ? -0.008 : -baySide * (w * 0.28);
     if (useFacade) {
       const prev = m.realSurf;
@@ -456,216 +459,223 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     } else {
       B(0, H / 2, 0, w, H, d, wall);
     }
-    B(0, 0.11, 0, w + 0.09, 0.22, d + 0.09, trim);
+    // raised limestone basement and trim
+    B(0, 0.17, 0, w + 0.09, 0.34, d + 0.09, trim);
+    B(0, 0.36, 0, w + 0.05, 0.06, d + 0.05, shade(trim, -0.12));
     if (!lite) B(0, H - 0.04, 0, w + 0.06, 0.08, d + 0.06, trim);
 
     // wide front bay beside the door
-    const bw = w * 0.56, bz = zf + 0.15;
-    const wy = 0.24 + (H - 0.24) * 0.58;
-    if (!useFacade) {
-      B(xBay, (0.22 + H) / 2, bz, bw, H - 0.22, 0.34, wall);
-      B(xBay, 0.2, bz + 0.02, bw + 0.09, 0.2, 0.42, trim);
-      B(xBay, H + 0.02, bz, bw + 0.08, 0.08, 0.42, trim);
-      for (let i = 0; i < 3; i++) fWin(xBay + (i - 1) * bw * 0.29, wy, bz + 0.18, bw * 0.22, Math.min(0.58, (H - 0.3) * 0.62), glassHex(i));
-      sWin(baySide, xBay + baySide * bw / 2, wy, bz, 0.35, 0.42, glassHex(4));
-      sWin(-baySide, xBay - baySide * bw / 2, wy, bz, 0.35, 0.42, glassHex(5));
+    const bz = zf + 0.17;
+    const wy = 0.34 + (H - 0.34) * 0.56;
+    const bayH = H - 0.34;
+    B(xBay, (0.34 + H) / 2, bz, bw, bayH, 0.36, wall);
+    B(xBay, 0.32, bz + 0.02, bw + 0.10, 0.22, 0.44, trim);
+    B(xBay, H + 0.02, bz, bw + 0.09, 0.09, 0.44, trim);
+    const nBayWin = useFacade ? 2 : 3;
+    for (let i = 0; i < nBayWin; i++) {
+      const off = nBayWin === 3 ? (i - 1) * bw * 0.29 : (i - 0.5) * bw * 0.44;
+      fWin(xBay + off, wy, bz + 0.19, bw * (nBayWin === 3 ? 0.22 : 0.30), Math.min(0.62, bayH * 0.58), glassHex(i));
     }
+    sWin(baySide, xBay + baySide * bw / 2, wy, bz, 0.36, 0.46, glassHex(4));
+    sWin(-baySide, xBay - baySide * bw / 2, wy, bz, 0.36, 0.46, glassHex(5));
 
-    // door, stoop, steps, piers and porch canopy. On the photo facade the
-    // geometry door sits on the photo door (x -0.008, y 0..0.84) and the
-    // canopy is smaller, so more of the photo shows.
-    const stoopY = useFacade ? 0.06 : 0.24;
-    const doorW = useFacade ? 0.374 : 0.42;
-    const doorH = useFacade ? 0.84 : Math.min(0.78, H - stoopY - 0.22);
+    // door, raised stoop, steps, piers and porch canopy
+    const stoopY = useFacade ? 0.06 : 0.30;
+    const doorW = useFacade ? 0.38 : 0.44;
+    const doorH = useFacade ? Math.min(0.92, H * 0.65) : Math.min(0.88, H - stoopY - 0.20);
     const doorBase = useFacade ? 0 : stoopY;
     door(xDoor, doorBase, zf, doorW, doorH, useFacade ? '#e6e1d5' : doorC, useFacade);
     if (useFacade) {
-      B(xDoor, 0.03, zf + 0.30, 0.78, 0.06, 0.60, trim);
-      steps(xDoor, zf + 0.60, 0.06, 1, 0.70, trim);
+      B(xDoor, 0.03, zf + 0.30, 0.82, 0.06, 0.62, trim);
+      steps(xDoor, zf + 0.62, 0.06, 2, 0.74, trim);
     } else {
-      B(xDoor, stoopY - 0.05, zf + 0.42, 1.02, 0.11, 0.74, trim);
-      steps(xDoor, zf + 0.76, stoopY, 2, 0.86, trim);
+      B(xDoor, stoopY - 0.05, zf + 0.44, 1.08, 0.11, 0.78, trim);
+      steps(xDoor, zf + 0.80, stoopY, 3, 0.90, trim);
     }
-    const py = useFacade ? 1.08 : 0.24 + doorH + 0.2;
+    const py = useFacade ? H * 0.84 : stoopY + doorH + 0.20;
     if (useFacade) {
-      for (const s of [-1, 1]) B(xDoor + s * 0.36, (0.06 + py) / 2, zf + 0.52, 0.10, py - 0.06, 0.10, trim);
-      B(xDoor, py, zf + 0.30, 0.86, 0.10, 0.62, roofA);
-      if (!lite) B(xDoor, py - 0.02, zf + 0.60, 0.88, 0.06, 0.06, trim);
-      contactFront(xDoor, py - 0.04, zf + 0.006, 0.86, 0.12, '#7a4a38', '#2e211c', 0);
+      for (const s of [-1, 1]) B(xDoor + s * 0.38, (0.06 + py) / 2, zf + 0.54, 0.10, py - 0.06, 0.10, trim);
+      B(xDoor, py, zf + 0.32, 0.90, 0.10, 0.66, roofA);
+      if (!lite) B(xDoor, py - 0.02, zf + 0.64, 0.92, 0.06, 0.06, trim);
+      contactFront(xDoor, py - 0.04, zf + 0.006, 0.90, 0.12, '#7a4a38', '#2e211c', 0);
     } else {
-      for (const s of [-1, 1]) B(xDoor + s * 0.46, (stoopY + py) / 2, zf + 0.72, 0.15, py - stoopY, 0.15, trim);
-      B(xDoor, py, zf + 0.46, 1.16, 0.12, 0.98, roofA);
+      for (const s of [-1, 1]) B(xDoor + s * 0.48, (stoopY + py) / 2, zf + 0.76, 0.15, py - stoopY, 0.15, trim);
+      B(xDoor, py, zf + 0.48, 1.22, 0.12, 1.02, roofA);
       if (!lite) {
-        B(xDoor, py + 0.05, zf + 0.95, 1.2, 0.08, 0.1, trim);
-        B(xDoor, py - 0.04, zf + 0.8, 1.02, 0.08, 0.08, trim);
+        B(xDoor, py + 0.05, zf + 0.99, 1.26, 0.08, 0.10, trim);
+        B(xDoor, py - 0.04, zf + 0.84, 1.06, 0.08, 0.08, trim);
       }
-      contactFront(xDoor, py - 0.02, zf + 0.006, 1.16, 0.12, wall, shade(wall, -0.42), wallSurf);
-      contactFront(xDoor, stoopY + 0.10, zf + 0.006, 1.02, 0.10, shade(wall, -0.42), wall, wallSurf);
+      contactFront(xDoor, py - 0.02, zf + 0.006, 1.22, 0.12, wall, shade(wall, -0.42), wallSurf);
+      contactFront(xDoor, stoopY + 0.10, zf + 0.006, 1.08, 0.10, shade(wall, -0.42), wall, wallSurf);
     }
 
     // low hipped roof, wide eaves
-    const rise = 0.8;
-    hipRoof(0, 0, w, d, H, rise, 0.42, roofA, roofB, 0.3);
+    const rise = 0.72;
+    hipRoof(0, 0, w, d, H, rise, 0.50, roofA, roofB, 0.3);
 
     // front dormer on the front slope: box with a window and a small gable roof
-    const dx = useFacade ? 0 : xBay * 0.9, dz = zf - 0.55, dy = H + 0.2;
-    B(dx, dy + 0.18, dz, bw * 0.62, 0.5, 0.62, wall);
-    fWin(dx, dy + 0.22, dz + 0.31, bw * 0.42, 0.28, glassHex(7));
-    if (clay) B(dx, dy + 0.5, dz, bw * 0.74, 0.12, 0.76, roofB);
+    const dx = useFacade ? 0 : xBay * 0.9, dz = zf - 0.58, dy = H + 0.18;
+    B(dx, dy + 0.18, dz, bw * 0.70, 0.52, 0.64, wall);
+    fWin(dx, dy + 0.22, dz + 0.32, bw * 0.46, 0.30, glassHex(7));
+    if (clay) B(dx, dy + 0.52, dz, bw * 0.82, 0.12, 0.78, roofB);
     else {
-      const mw = bw * 0.36, md = 0.4, my = dy + 0.42;
+      const mw = bw * 0.40, md = 0.42, my = dy + 0.36;
       const prevSurf = m.realSurf;
       m.realSurf = 3;
-      m.quadN([dx - mw, my, dz + md], [dx - mw, my, dz - md], [dx, my + 0.24, dz - md], [dx, my + 0.24, dz + md], roofB, -1, 1, 0);
-      m.quadN([dx + mw, my, dz - md], [dx + mw, my, dz + md], [dx, my + 0.24, dz + md], [dx, my + 0.24, dz - md], roofB, 1, 1, 0);
+      m.quadN([dx - mw, my, dz + md], [dx - mw, my, dz - md], [dx, my + 0.20, dz - md], [dx, my + 0.20, dz + md], roofB, -1, 1, 0);
+      m.quadN([dx + mw, my, dz - md], [dx + mw, my, dz + md], [dx, my + 0.20, dz + md], [dx, my + 0.20, dz - md], roofB, 1, 1, 0);
       m.realSurf = prevSurf;
-      B(dx, my + 0.24, dz, 0.1, 0.08, 0.86, roofA);
+      B(dx, my + 0.20, dz, 0.1, 0.08, 0.90, roofA);
     }
 
     // side windows and chimney
-    const sy = H * 0.55;
-    sWin(1, w / 2, sy, -d * 0.18, 0.45, 0.42, glassHex(9));
-    sWin(-1, -w / 2, sy, -d * 0.18, 0.45, 0.42, glassHex(10));
-    chimney(-baySide * w * 0.26, -d * 0.14, H + rise * 0.2, H + rise + 0.42);
+    const sy = H * 0.58;
+    sWin(1, w / 2, sy, -d * 0.18, 0.48, 0.46, glassHex(9));
+    sWin(-1, -w / 2, sy, -d * 0.18, 0.48, 0.46, glassHex(10));
+    chimney(-baySide * w * 0.26, -d * 0.14, H + rise * 0.2, H + rise + 0.46);
     B(0, 0.09, -zf - 0.16, 0.9, 0.16, 0.4, trim);
     return;
   }
 
-  // ---- two-flat: entry porch one side, projecting two-storey bay other side,
-  // flat roof with cornice, and stacked wooden porches at the back
+  // ---- two-flat: tall, entry porch one side, projecting two-storey bay other
+  // side, flat roof with cornice, and stacked wooden porches at the back
   if (era.houseType === 'twflat') {
-    const xBay = baySide * w * 0.2;
+    const xBay = baySide * w * 0.20;
     const xDoor = -baySide * w * 0.28;
     B(0, H / 2, 0, w, H, d, wall);
-    B(0, 0.11, 0, w + 0.09, 0.22, d + 0.09, trim);
-    B(0, fh, 0, w + 0.07, 0.1, d + 0.07, trim);
+    B(0, 0.14, 0, w + 0.09, 0.28, d + 0.09, trim);
+    B(0, fh, 0, w + 0.07, 0.10, d + 0.07, trim);
     B(0, H - 0.12, 0, w + 0.1, 0.14, d + 0.1, trim);
 
     // projecting bay on one side, two storeys of windows
-    const bw = w * 0.5, bz = zf + 0.16;
-    B(xBay, H / 2, bz, bw, H - 0.16, 0.36, wall);
-    B(xBay, 0.16, bz + 0.01, bw + 0.08, 0.2, 0.42, trim);
-    B(xBay, H - 0.13, bz + 0.01, bw + 0.1, 0.14, 0.44, trim);
+    const bw = w * 0.52, bz = zf + 0.18;
+    B(xBay, (0.28 + H) / 2, bz, bw, H - 0.28, 0.40, wall);
+    B(xBay, 0.28, bz + 0.01, bw + 0.10, 0.26, 0.46, trim);
+    B(xBay, H - 0.13, bz + 0.01, bw + 0.12, 0.16, 0.48, trim);
     for (let f = 0; f < 2; f++) {
       const wy = f * fh + fh * 0.55;
-      for (let i = 0; i < 2; i++) fWin(xBay + (i - 0.5) * bw * 0.46, wy, bz + 0.19, bw * 0.36, fh * 0.44, glassHex(f * 2 + i));
-      sWin(baySide, xBay + baySide * bw / 2, wy, bz, 0.34, fh * 0.4, glassHex(f + 5));
-      sWin(-baySide, xBay - baySide * bw / 2, wy, bz, 0.34, fh * 0.4, glassHex(f + 6));
+      for (let i = 0; i < 2; i++) fWin(xBay + (i - 0.5) * bw * 0.46, wy, bz + 0.21, bw * 0.36, fh * 0.44, glassHex(f * 2 + i));
+      sWin(baySide, xBay + baySide * bw / 2, wy, bz, 0.36, fh * 0.40, glassHex(f + 5));
+      sWin(-baySide, xBay - baySide * bw / 2, wy, bz, 0.36, fh * 0.40, glassHex(f + 6));
     }
 
     // entry porch on the other side: stoop, steps, full-height posts, balcony
-    const pw = w * 0.34, py0 = 0.22;
-    B(xDoor, py0 / 2 + 0.05, zf + 0.42, pw, py0, 0.74, trim);
-    steps(xDoor, zf + 0.78, py0, 2, pw * 0.82, trim);
-    door(xDoor, py0, zf, 0.42, Math.min(0.72, fh - 0.38), doorC);
-    B(xDoor, fh + 0.2, zf + 0.42, pw, 0.1, 0.74, roofB);
-    door(xDoor, fh + 0.25, zf, 0.42, Math.min(0.72, fh - 0.42), doorC);
-    for (const s of [-1, 1]) B(xDoor + s * (pw / 2 - 0.08), (py0 + H) / 2, zf + 0.72, 0.14, H - py0, 0.14, trim);
+    const pw = w * 0.36, py0 = 0.28;
+    B(xDoor, py0 / 2, zf + 0.44, pw, py0, 0.78, trim);
+    steps(xDoor, zf + 0.82, py0, 3, pw * 0.82, trim);
+    const dh = Math.min(0.88, fh - 0.36);
+    door(xDoor, py0, zf, 0.44, dh, doorC);
+    B(xDoor, fh + 0.20, zf + 0.44, pw, 0.10, 0.78, roofB);
+    door(xDoor, fh + 0.28, zf, 0.44, dh, doorC);
+    for (const s of [-1, 1]) B(xDoor + s * (pw / 2 - 0.08), (py0 + H) / 2, zf + 0.76, 0.15, H - py0, 0.15, trim);
     if (!lite || clay) {
-      B(xDoor, fh + 0.52, zf + 0.76, pw, 0.07, 0.06, trim);
-      for (let i = 0; i < 4; i++) B(xDoor - pw / 2 + 0.1 + i * (pw - 0.2) / 3, fh + 0.4, zf + 0.76, 0.05, 0.24, 0.05, trim);
+      B(xDoor, fh + 0.54, zf + 0.80, pw, 0.07, 0.06, trim);
+      for (let i = 0; i < 4; i++) B(xDoor - pw / 2 + 0.1 + i * (pw - 0.2) / 3, fh + 0.42, zf + 0.80, 0.05, 0.24, 0.05, trim);
     }
-    B(xDoor, H + 0.08, zf + 0.38, pw + 0.16, 0.11, 0.9, roofA);
-    if (!lite) B(xDoor, H + 0.1, zf + 0.82, pw + 0.2, 0.09, 0.1, trim);
+    B(xDoor, H + 0.08, zf + 0.40, pw + 0.18, 0.11, 0.94, roofA);
+    if (!lite) B(xDoor, H + 0.10, zf + 0.86, pw + 0.22, 0.09, 0.10, trim);
     contactFront(xDoor, fh + 0.16, zf + 0.006, pw, 0.10, wall, shade(wall, -0.42), wallSurf);
-    contactFront(xDoor, H + 0.04, zf + 0.006, pw + 0.16, 0.10, wall, shade(wall, -0.42), wallSurf);
+    contactFront(xDoor, H + 0.04, zf + 0.006, pw + 0.18, 0.10, wall, shade(wall, -0.42), wallSurf);
     contactFront(xDoor, py0 + 0.10, zf + 0.006, pw, 0.10, shade(wall, -0.42), wall, wallSurf);
 
     // a window on the main wall beside the bay, on both floors
     const wx2 = -baySide * w * 0.14;
-    for (let f = 0; f < 2; f++) fWin(wx2, f * fh + fh * 0.55, zf, w * 0.15, fh * 0.42, glassHex(11 + f));
-    for (const s of [1, -1]) for (let f = 0; f < 2; f++) sWin(s, s * w / 2, f * fh + fh * 0.55, -d * 0.12, 0.48, fh * 0.42, glassHex(13 + f));
+    for (let f = 0; f < 2; f++) fWin(wx2, f * fh + fh * 0.55, zf, w * 0.13, fh * 0.42, glassHex(11 + f));
+    for (const s of [1, -1]) for (let f = 0; f < 2; f++) sWin(s, s * w / 2, f * fh + fh * 0.55, -d * 0.12, 0.50, fh * 0.42, glassHex(13 + f));
 
     // flat roof, parapet and a cornice with dentils
     B(0, H + 0.06, 0, w + 0.08, 0.12, d + 0.08, roofA);
-    const ph = 0.24;
+    const ph = 0.28;
     B(0, H + 0.06 + ph / 2, zf - 0.02, w + 0.1, ph, 0.12, wall);
     B(0, H + 0.06 + ph / 2, -zf + 0.02, w + 0.1, ph, 0.12, wall);
     B(w / 2 - 0.02, H + 0.06 + ph / 2, 0, 0.12, ph, d + 0.1, wall);
     B(-w / 2 + 0.02, H + 0.06 + ph / 2, 0, 0.12, ph, d + 0.1, wall);
-    B(0, H + 0.16, zf + 0.12, w + 0.26, 0.17, 0.26, trim);
-    B(0, H + 0.16, -zf - 0.12, w + 0.26, 0.17, 0.26, trim);
-    B(w / 2 + 0.12, H + 0.16, 0, 0.26, 0.17, d + 0.26, trim);
-    B(-w / 2 - 0.12, H + 0.16, 0, 0.26, 0.17, d + 0.26, trim);
-    if (!lite) for (let i = 0; i < 5; i++) B(-w / 2 + 0.25 + i * (w - 0.5) / 4, H - 0.03, zf + 0.12, 0.16, 0.12, 0.12, trim);
-    if (!lite || clay) B(0, H + 0.3, d * 0.2, 0.7, 0.5, 0.7, wallAlt);
+    B(0, H + 0.18, zf + 0.14, w + 0.30, 0.20, 0.30, trim);
+    B(0, H + 0.18, -zf - 0.14, w + 0.30, 0.20, 0.30, trim);
+    B(w / 2 + 0.14, H + 0.18, 0, 0.30, 0.20, d + 0.30, trim);
+    B(-w / 2 - 0.14, H + 0.18, 0, 0.30, 0.20, d + 0.30, trim);
+    if (!lite) for (let i = 0; i < 6; i++) B(-w / 2 + 0.24 + i * (w - 0.48) / 5, H - 0.02, zf + 0.14, 0.16, 0.12, 0.12, trim);
+    if (!lite || clay) B(0, H + 0.34, d * 0.2, 0.7, 0.5, 0.7, wallAlt);
 
     // stacked back porches: two decks, rails, posts and a porch roof
-    const pwB = w * 0.72, pdB = 0.78, pz = -zf - pdB / 2;
+    const pwB = w * 0.74, pdB = 0.86, pz = -zf - pdB / 2;
     for (let f = 0; f < 2; f++) {
-      const fy = f === 0 ? 0.22 : fh + 0.16;
+      const fy = f === 0 ? 0.26 : fh + 0.18;
       B(0, fy, pz, pwB, 0.09, pdB, roofB);
-      doorBack(0, fy + 0.03, -zf, 0.4, 0.66, doorC);
+      doorBack(0, fy + 0.03, -zf, 0.42, 0.78, doorC);
       if (!lite || clay) {
-        for (const s of [-1, 1]) B(s * pwB / 2, fy + 0.36, pz, 0.06, 0.07, pdB, trim);
-        B(0, fy + 0.36, pz - pdB / 2 + 0.03, pwB, 0.07, 0.06, trim);
-        for (let i = 0; i < 3; i++) B(-pwB / 2 + 0.15 + i * (pwB - 0.3) / 2, fy + 0.2, pz - pdB / 2 + 0.03, 0.05, 0.28, 0.05, trim);
+        for (const s of [-1, 1]) B(s * pwB / 2, fy + 0.38, pz, 0.06, 0.07, pdB, trim);
+        B(0, fy + 0.38, pz - pdB / 2 + 0.03, pwB, 0.07, 0.06, trim);
+        for (let i = 0; i < 3; i++) B(-pwB / 2 + 0.15 + i * (pwB - 0.3) / 2, fy + 0.21, pz - pdB / 2 + 0.03, 0.05, 0.30, 0.05, trim);
       }
     }
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(sx * (pwB / 2 - 0.06), H / 2, pz + sz * (pdB / 2 - 0.06), 0.1, H, 0.1, trim);
-    B(0, H + 0.12, pz, pwB + 0.14, 0.1, pdB + 0.16, roofA);
-    chimney(w * 0.28, -d * 0.2, H + 0.2, H + 1.25);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) B(sx * (pwB / 2 - 0.06), H / 2, pz + sz * (pdB / 2 - 0.06), 0.10, H, 0.10, trim);
+    B(0, H + 0.14, pz, pwB + 0.16, 0.10, pdB + 0.18, roofA);
+    chimney(w * 0.28, -d * 0.2, H + 0.2, H + 1.35);
     return;
   }
 
   // ---- greystone: stone front, rusticated base, two-storey bay, raised stone
   // stoop, heavy stone lintels and sills, low parapet with coping and a pediment
   if (era.houseType === 'greystone') {
-    const bw = w * 0.52, xBay = -baySide * w * 0.16, xDoor = baySide * w * 0.3;
+    const bw = w * 0.54, xBay = -baySide * w * 0.16, xDoor = baySide * w * 0.30;
     B(0, H / 2, 0, w, H, d, wall);
-    B(0, 0.34, 0, w + 0.08, 0.68, d + 0.08, wallAlt);
+    B(0, 0.36, 0, w + 0.08, 0.72, d + 0.08, wallAlt);
     if (!lite) for (let i = 0; i < 3; i++) {
-      B(0, 0.14 + i * 0.22, zf + 0.06, w + 0.09, 0.035, 0.03, trim);
-      B(w / 2 + 0.055, 0.14 + i * 0.22, 0, 0.03, 0.035, d + 0.09, trim);
-      B(-w / 2 - 0.055, 0.14 + i * 0.22, 0, 0.03, 0.035, d + 0.09, trim);
+      B(0, 0.16 + i * 0.22, zf + 0.06, w + 0.09, 0.035, 0.03, trim);
+      B(w / 2 + 0.055, 0.16 + i * 0.22, 0, 0.03, 0.035, d + 0.09, trim);
+      B(-w / 2 - 0.055, 0.16 + i * 0.22, 0, 0.03, 0.035, d + 0.09, trim);
     }
-    const bz = zf + 0.14;
-    B(xBay, H / 2 + 0.05, bz, bw, H - 0.1, 0.32, wall);
-    B(xBay, 0.18, bz + 0.01, bw + 0.1, 0.36, 0.38, wallAlt);
-    B(xBay, H - 0.1, bz + 0.01, bw + 0.12, 0.18, 0.42, trim);
+    B(0, 0.74, 0, w + 0.10, 0.06, d + 0.10, trim);
+    const bz = zf + 0.16;
+    B(xBay, (0.28 + H) / 2, bz, bw, H - 0.28, 0.36, wall);
+    B(xBay, 0.28, bz + 0.01, bw + 0.12, 0.28, 0.42, wallAlt);
+    B(xBay, H - 0.12, bz + 0.01, bw + 0.14, 0.20, 0.46, trim);
     for (let f = 0; f < 2; f++) {
       const wy = f * fh + fh * 0.55;
-      for (let i = 0; i < 2; i++) fWin(xBay + (i - 0.5) * bw * 0.48, wy, bz + 0.17, bw * 0.32, fh * 0.5, glassHex(f * 2 + i));
-      sWin(1, xBay + bw / 2, wy, bz, 0.34, fh * 0.45, glassHex(f + 7));
-      sWin(-1, xBay - bw / 2, wy, bz, 0.34, fh * 0.45, glassHex(f + 8));
+      for (let i = 0; i < 2; i++) fWin(xBay + (i - 0.5) * bw * 0.48, wy, bz + 0.19, bw * 0.32, fh * 0.50, glassHex(f * 2 + i));
+      sWin(1, xBay + bw / 2, wy, bz, 0.36, fh * 0.45, glassHex(f + 7));
+      sWin(-1, xBay - bw / 2, wy, bz, 0.36, fh * 0.45, glassHex(f + 8));
     }
-    const stoopY = 0.36, dh = Math.min(0.78, fh - 0.42);
-    door(xDoor, stoopY, zf, 0.42, dh, doorC);
-    B(xDoor, stoopY / 2, zf + 0.42, 0.96, stoopY, 0.76, wallAlt);
-    steps(xDoor, zf + 0.78, stoopY, 3, 0.82, trim);
-    contactFront(xDoor, stoopY + 0.10, zf + 0.006, 0.96, 0.10, shade(wall, -0.42), wall, wallSurf);
-    if (!lite || clay) for (const s of [-1, 1]) B(xDoor + s * 0.5, stoopY / 2 + 0.08, zf + 0.42, 0.12, stoopY + 0.16, 0.8, wallAlt);
-    fWin(xDoor, fh + fh * 0.55, zf, 0.5, fh * 0.5, glassHex(9));
+    const stoopY = 0.40, dh = Math.min(0.88, fh - 0.40);
+    door(xDoor, stoopY, zf, 0.44, dh, doorC);
+    B(xDoor, stoopY / 2, zf + 0.44, 1.02, stoopY, 0.80, wallAlt);
+    steps(xDoor, zf + 0.82, stoopY, 3, 0.86, trim);
+    contactFront(xDoor, stoopY + 0.10, zf + 0.006, 1.02, 0.10, shade(wall, -0.42), wall, wallSurf);
+    if (!lite || clay) for (const s of [-1, 1]) B(xDoor + s * 0.52, stoopY / 2 + 0.08, zf + 0.44, 0.12, stoopY + 0.16, 0.84, wallAlt);
+    fWin(xDoor, fh + fh * 0.55, zf, 0.52, fh * 0.50, glassHex(9));
     const xw = baySide * w * 0.12;
     for (let f = 0; f < 2; f++) fWin(xw, f * fh + fh * 0.55, zf, w * 0.16, fh * 0.46, glassHex(10 + f));
-    for (const s of [1, -1]) for (let f = 0; f < 2; f++) sWin(s, s * w / 2, f * fh + fh * 0.55, -d * 0.1, 0.48, fh * 0.46, glassHex(12 + f));
-    B(0, fh, 0, w + 0.06, 0.09, d + 0.06, trim);
+    for (const s of [1, -1]) for (let f = 0; f < 2; f++) sWin(s, s * w / 2, f * fh + fh * 0.55, -d * 0.1, 0.50, fh * 0.46, glassHex(12 + f));
+    B(0, fh, 0, w + 0.06, 0.10, d + 0.06, trim);
 
     // flat stone roof with coping, cornice and a small raised pediment
     B(0, H + 0.05, 0, w + 0.08, 0.1, d + 0.08, roofA);
-    B(0, H + 0.16, zf + 0.08, w + 0.22, 0.18, 0.22, trim);
-    B(0, H + 0.16, -zf - 0.08, w + 0.22, 0.18, 0.22, trim);
-    B(w / 2 + 0.08, H + 0.16, 0, 0.22, 0.18, d + 0.22, trim);
-    B(-w / 2 - 0.08, H + 0.16, 0, 0.22, 0.18, d + 0.22, trim);
-    B(0, H + 0.42, zf - 0.03, w, 0.34, 0.1, wall);
-    B(0, H + 0.42, -zf + 0.03, w, 0.34, 0.1, wall);
-    B(w / 2 - 0.03, H + 0.42, 0, 0.1, 0.34, d, wall);
-    B(-w / 2 + 0.03, H + 0.42, 0, 0.1, 0.34, d, wall);
-    B(0, H + 0.61, zf - 0.03, w + 0.1, 0.08, 0.16, trim);
-    B(0, H + 0.61, -zf + 0.03, w + 0.1, 0.08, 0.16, trim);
-    B(w / 2 - 0.03, H + 0.61, 0, 0.16, 0.08, d + 0.1, trim);
-    B(-w / 2 + 0.03, H + 0.61, 0, 0.16, 0.08, d + 0.1, trim);
+    B(0, H + 0.17, zf + 0.10, w + 0.26, 0.20, 0.26, trim);
+    B(0, H + 0.17, -zf - 0.10, w + 0.26, 0.20, 0.26, trim);
+    B(w / 2 + 0.10, H + 0.17, 0, 0.26, 0.20, d + 0.26, trim);
+    B(-w / 2 - 0.10, H + 0.17, 0, 0.26, 0.20, d + 0.26, trim);
+    B(0, H + 0.44, zf - 0.03, w, 0.38, 0.1, wall);
+    B(0, H + 0.44, -zf + 0.03, w, 0.38, 0.1, wall);
+    B(w / 2 - 0.03, H + 0.44, 0, 0.1, 0.38, d, wall);
+    B(-w / 2 + 0.03, H + 0.44, 0, 0.1, 0.38, d, wall);
+    B(0, H + 0.65, zf - 0.03, w + 0.1, 0.08, 0.16, trim);
+    B(0, H + 0.65, -zf + 0.03, w + 0.1, 0.08, 0.16, trim);
+    B(w / 2 - 0.03, H + 0.65, 0, 0.16, 0.08, d + 0.1, trim);
+    B(-w / 2 + 0.03, H + 0.65, 0, 0.16, 0.08, d + 0.1, trim);
     if (!lite || clay) {
-      B(xBay, H + 0.78, zf - 0.02, bw * 0.7, 0.28, 0.14, wall);
-      B(xBay, H + 0.95, zf - 0.02, bw * 0.78, 0.08, 0.2, trim);
+      B(xBay, H + 0.82, zf - 0.02, bw * 0.7, 0.30, 0.14, wall);
+      B(xBay, H + 1.00, zf - 0.02, bw * 0.78, 0.08, 0.2, trim);
     }
-    chimney(-baySide * w * 0.26, -d * 0.18, H + 0.4, H + 1.2);
+    chimney(-baySide * w * 0.26, -d * 0.18, H + 0.4, H + 1.3);
     return;
   }
 
-  // ---- frame or stucco cottage: one storey on a stone base; front gable with
-  // a small porch canopy, or side gable with a full shallow front porch
-  if (era.houseType === 'cottage') {
+  // ---- frame or stucco house: one and a half storeys on a stone base, front
+  // or side gable, full-width front porch with posts and steps, chimney.
+  // ---- small cottage: one storey, front gable, small stoop and canopy.
+  if (era.houseType === 'frame' || era.houseType === 'cottage') {
+    const isFrame = era.houseType === 'frame';
     const frontGable = era.gable !== 'side';
     B(0, H / 2, 0, w, H, d, wall);
     B(0, 0.16, 0, w + 0.08, 0.32, d + 0.08, stone);
@@ -673,38 +683,52 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     const wy = H * 0.56;
     if (frontGable) {
       const xDoor = -baySide * w * 0.26;
-      const rise = 0.98;
-      gable(0, 0, w, d, H, rise, 0.34, roofA, roofB, true, wall);
-      fWin(0, H + 0.36, zf, 0.34, 0.3, glassHex(4));
-      fWin(baySide * w * 0.06, wy, zf, w * 0.2, 0.46, glassHex(1));
-      fWin(baySide * w * 0.31, wy, zf, w * 0.16, 0.46, glassHex(2));
-      door(xDoor, 0.18, zf, 0.4, 0.72, doorC);
-      B(xDoor, 0.14, zf + 0.4, 0.88, 0.16, 0.72, stone);
-      steps(xDoor, zf + 0.76, 0.22, 2, 0.74, trim);
-      const py = 0.18 + 0.72 + 0.2;
-      B(xDoor, py, zf + 0.34, 0.96, 0.09, 0.7, roofA);
-      for (const s of [-1, 1]) B(xDoor + s * 0.36, py - 0.24, zf + 0.62, 0.09, 0.48, 0.09, trim);
-      if (!lite) B(xDoor, py + 0.04, zf + 0.68, 1.0, 0.07, 0.08, trim);
-      contactFront(xDoor, py - 0.02, zf + 0.006, 0.96, 0.12, wall, shade(wall, -0.42), wallSurf);
-      contactFront(xDoor, 0.18 + 0.10, zf + 0.006, 0.88, 0.10, shade(wall, -0.42), wall, wallSurf);
-      for (const s of [-1, 1]) sWin(s, s * w / 2, wy, -d * 0.12, 0.42, 0.42, glassHex(3));
-      chimney(baySide * w * 0.28, -d * 0.12, H + rise * 0.2, H + rise + 0.28);
+      const rise = isFrame ? 1.05 : 0.92;
+      gable(0, 0, w, d, H, rise, isFrame ? 0.38 : 0.34, roofA, roofB, true, wall);
+      fWin(0, H + (isFrame ? 0.42 : 0.36), zf, isFrame ? 0.38 : 0.34, isFrame ? 0.32 : 0.30, glassHex(4));
+      fWin(baySide * w * 0.06, wy, zf, w * 0.20, isFrame ? 0.50 : 0.46, glassHex(1));
+      fWin(baySide * w * 0.31, wy, zf, w * 0.16, isFrame ? 0.50 : 0.46, glassHex(2));
+      if (isFrame) {
+        // full-width front porch under the gable
+        const py = 0.28, pd = 0.86;
+        B(0, py / 2, zf + pd / 2, w * 0.90, py, pd, stone);
+        for (const s of [-1, 1]) B(s * (w * 0.90 / 2 - 0.14), (py + H - 0.04) / 2, zf + pd - 0.10, 0.14, H - 0.04 - py, 0.14, trim);
+        B(0, H - 0.02, zf + pd / 2, w * 0.96, 0.10, pd + 0.10, roofA);
+        if (!lite) B(0, H + 0.02, zf + pd - 0.04, w * 0.98, 0.07, 0.08, trim);
+        steps(xDoor, zf + pd, py, 3, 0.92, trim);
+        door(xDoor, py, zf, 0.44, Math.min(0.86, H - py - 0.08), doorC);
+        contactFront(xDoor, H - 0.08, zf + 0.006, w * 0.96, 0.12, wall, shade(wall, -0.42), wallSurf);
+        contactFront(xDoor, py + 0.10, zf + 0.006, w * 0.90, 0.10, shade(wall, -0.42), wall, wallSurf);
+      } else {
+        door(xDoor, 0.18, zf, 0.42, Math.min(0.86, H - 0.18 - 0.08), doorC);
+        B(xDoor, 0.14, zf + 0.4, 0.88, 0.16, 0.72, stone);
+        steps(xDoor, zf + 0.76, 0.22, 2, 0.78, trim);
+        const py = H - 0.08;
+        B(xDoor, py, zf + 0.34, 0.98, 0.09, 0.72, roofA);
+        for (const s of [-1, 1]) B(xDoor + s * 0.38, py - 0.24, zf + 0.64, 0.09, 0.48, 0.09, trim);
+        if (!lite) B(xDoor, py + 0.04, zf + 0.70, 1.02, 0.07, 0.08, trim);
+        contactFront(xDoor, py - 0.02, zf + 0.006, 0.98, 0.12, wall, shade(wall, -0.42), wallSurf);
+        contactFront(xDoor, 0.18 + 0.10, zf + 0.006, 0.88, 0.10, shade(wall, -0.42), wall, wallSurf);
+      }
+      for (const s of [-1, 1]) sWin(s, s * w / 2, wy, -d * 0.12, 0.44, 0.44, glassHex(3));
+      chimney(baySide * w * 0.28, -d * 0.12, H + rise * 0.2, H + rise + 0.30);
     } else {
-      const rise = 0.9;
-      gable(0, 0, w, d, H, rise, 0.36, roofA, roofB, false, wall);
-      const py = 0.88;
-      B(0, 0.2, zf + 0.42, w * 0.86, 0.16, 0.82, stone);
-      for (const s of [-1, 1]) B(s * (w * 0.86 / 2 - 0.16), py / 2 + 0.1, zf + 0.74, 0.13, py, 0.13, trim);
-      B(0, py + 0.12, zf + 0.42, w * 0.94, 0.1, 0.92, roofA);
-      if (!lite) B(0, py + 0.16, zf + 0.86, w * 0.96, 0.07, 0.08, trim);
-      contactFront(0, py + 0.08, zf + 0.006, w * 0.94, 0.12, wall, shade(wall, -0.42), wallSurf);
-      contactFront(0, 0.2 + 0.10, zf + 0.006, w * 0.86, 0.10, shade(wall, -0.42), wall, wallSurf);
-      door(0, 0.28, zf, 0.42, 0.68, doorC);
-      fWin(-w * 0.28, 0.62, zf, w * 0.2, 0.42, glassHex(1));
-      fWin(w * 0.28, 0.62, zf, w * 0.2, 0.42, glassHex(2));
-      steps(0, zf + 0.82, 0.28, 2, 0.8, trim);
-      for (const s of [-1, 1]) sWin(s, s * w / 2, wy, -d * 0.12, 0.42, 0.42, glassHex(3));
-      chimney(-w * 0.28, -d * 0.12, H + rise * 0.2, H + rise + 0.28);
+      // side gable frame house with a full shallow front porch
+      const rise = 0.98;
+      gable(0, 0, w, d, H, rise, 0.40, roofA, roofB, false, wall);
+      const py = H + 0.02, pd = 0.90;
+      B(0, 0.22, zf + pd / 2, w * 0.88, 0.18, pd, stone);
+      for (const s of [-1, 1]) B(s * (w * 0.88 / 2 - 0.16), (0.22 + py - 0.06) / 2, zf + pd - 0.12, 0.14, py - 0.06 - 0.22, 0.14, trim);
+      B(0, py, zf + pd / 2, w * 0.96, 0.10, pd + 0.10, roofA);
+      if (!lite) B(0, py + 0.04, zf + pd - 0.04, w * 0.98, 0.07, 0.08, trim);
+      contactFront(0, py - 0.04, zf + 0.006, w * 0.96, 0.12, wall, shade(wall, -0.42), wallSurf);
+      contactFront(0, 0.22 + 0.10, zf + 0.006, w * 0.88, 0.10, shade(wall, -0.42), wall, wallSurf);
+      door(0, 0.30, zf, 0.44, Math.min(0.86, H - 0.30 - 0.04), doorC);
+      fWin(-w * 0.28, 0.66, zf, w * 0.20, 0.46, glassHex(1));
+      fWin(w * 0.28, 0.66, zf, w * 0.20, 0.46, glassHex(2));
+      steps(0, zf + pd, 0.30, 3, 0.86, trim);
+      for (const s of [-1, 1]) sWin(s, s * w / 2, wy, -d * 0.12, 0.44, 0.44, glassHex(3));
+      chimney(-w * 0.28, -d * 0.12, H + rise * 0.2, H + rise + 0.30);
     }
     return;
   }
@@ -734,7 +758,7 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     }
 
     // door and windows
-    door(xDoor, py + 0.02, zf, 0.44, Math.min(0.82, fh - 0.4), doorC);
+    door(xDoor, py + 0.02, zf, 0.46, Math.min(0.88, fh - 0.36), doorC);
     for (let f = 0; f < floors; f++) {
       const wy = f * fh + fh * 0.55;
       if (f === 0) {

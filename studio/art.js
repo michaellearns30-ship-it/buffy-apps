@@ -31,8 +31,10 @@ export function normalizeStyleKey(key) {
 // house builder and the edited-window trim so both pick the same colour.
 export function chicagoWallSurf(era) {
   const id = (era && era.id) || '';
-  if (id === 'chi_greystone' || id === 'chi_twflat_grey' || id === 'chi_ridge_hip' || id === 'chi_church') return 2;
-  if (id === 'chi_bungalow' || id === 'chi_bungalow_tan' || id === 'chi_twflat' || id === 'chi_cottage_brick'
+  if (id === 'chi_greystone' || id === 'chi_greystone_tan' || id === 'chi_twflat_grey' || id === 'chi_ridge_hip' || id === 'chi_church') return 2;
+  if (id === 'chi_bungalow' || id === 'chi_bungalow_tan' || id === 'chi_bungalow_brown' || id === 'chi_bungalow_orange'
+    || id === 'chi_twflat' || id === 'chi_twflat_brown' || id === 'chi_twflat_orange'
+    || id === 'chi_cottage_brick' || id === 'chi_cottage_brown'
     || id === 'chi_ridge_gable' || id === 'chi_ridge_tower' || id === 'chi_store' || id === 'chi_school') return 1;
   if (id === 'chi_cottage_stucco' || id === 'chi_cottage_frame' || id === 'chi_ridge_stucco') return 4;
   return 0;
@@ -340,29 +342,41 @@ export const ERA_BY_ID = Object.fromEntries(ERAS.map((e) => [e.id, e]));
 // curvedHipLow, gable -> steepGable, big hip -> curvedHip.
 const BEVERLY_ERAS = [
   { id: 'chi_bungalow', wall: '#9a4f36', wall2: '#7c3c2b', trim: '#d8cdb8', roof: '#4b4d4a', roof2: '#3a3c39', window: '#26323a', door: '#3d2b20',
-    houseType: 'bungalow', shop: false, roofType: 'curvedHipLow', windowType: 'band', floorH: 1.30, w: 0.84, d: 1.45 },
+    houseType: 'bungalow', shop: false, roofType: 'curvedHipLow', windowType: 'band', floorH: 1.42, w: 0.96, d: 1.36 },
   { id: 'chi_bungalow_tan', wall: '#b18b63', wall2: '#93714f', trim: '#e0d8c6', roof: '#52504a', roof2: '#3f3d38', window: '#26323a', door: '#3d2b20',
-    houseType: 'bungalow', shop: false, roofType: 'curvedHipLow', windowType: 'band', floorH: 1.30, w: 0.84, d: 1.45 },
+    houseType: 'bungalow', shop: false, roofType: 'curvedHipLow', windowType: 'band', floorH: 1.38, w: 0.96, d: 1.36 },
+  { id: 'chi_bungalow_brown', wall: '#7a4a36', wall2: '#633a2b', trim: '#d8cdb8', roof: '#4b4d4a', roof2: '#3a3c39', window: '#26323a', door: '#3d2b20',
+    houseType: 'bungalow', shop: false, roofType: 'curvedHipLow', windowType: 'band', floorH: 1.44, w: 0.96, d: 1.36 },
+  { id: 'chi_bungalow_orange', wall: '#b5653a', wall2: '#96502d', trim: '#e0d5c0', roof: '#4f4d48', roof2: '#3c3a35', window: '#26323a', door: '#3d2b20',
+    houseType: 'bungalow', shop: false, roofType: 'curvedHipLow', windowType: 'band', floorH: 1.40, w: 0.96, d: 1.36 },
   { id: 'chi_twflat', wall: '#8f4a36', wall2: '#733a2a', trim: '#d5c4aa', roof: '#454744', roof2: '#343633', window: '#26323a', door: '#3d2b20',
-    houseType: 'twflat', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.24, w: 0.84, d: 1.55 },
+    houseType: 'twflat', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.32, w: 0.92, d: 1.60 },
   { id: 'chi_twflat_grey', wall: '#a7a296', wall2: '#8c877c', trim: '#c8c2b3', roof: '#4b4d4b', roof2: '#393b39', window: '#26323a', door: '#3d2b20',
-    houseType: 'twflat', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.24, w: 0.84, d: 1.55 },
+    houseType: 'twflat', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.28, w: 0.92, d: 1.60 },
+  { id: 'chi_twflat_brown', wall: '#7d4b36', wall2: '#653b2b', trim: '#d5c4aa', roof: '#454744', roof2: '#343633', window: '#26323a', door: '#3d2b20',
+    houseType: 'twflat', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.34, w: 0.92, d: 1.60 },
+  { id: 'chi_twflat_orange', wall: '#ad5f38', wall2: '#8f4b2c', trim: '#dccbb0', roof: '#474946', roof2: '#353735', window: '#26323a', door: '#3d2b20',
+    houseType: 'twflat', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.30, w: 0.92, d: 1.60 },
   { id: 'chi_greystone', wall: '#aaa69b', wall2: '#908c82', trim: '#cfc9ba', roof: '#4b4d4c', roof2: '#393b3a', window: '#26323a', door: '#3d2b20',
-    houseType: 'greystone', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.22, w: 0.88, d: 1.60 },
+    houseType: 'greystone', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.28, w: 0.94, d: 1.66 },
+  { id: 'chi_greystone_tan', wall: '#b8ab93', wall2: '#9d907a', trim: '#d8cfbd', roof: '#4b4d4c', roof2: '#393b3a', window: '#26323a', door: '#3d2b20',
+    houseType: 'greystone', shop: false, roofType: 'falseFront', windowType: 'band', floorH: 1.24, w: 0.94, d: 1.66 },
   { id: 'chi_cottage_stucco', wall: '#d8d2c2', wall2: '#bdb6a4', trim: '#67584a', stone: '#8f8c82', roof: '#565049', roof2: '#423d37', window: '#26323a', door: '#4d3626',
-    houseType: 'cottage', gable: 'front', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.12, w: 0.78, d: 1.32 },
+    houseType: 'frame', gable: 'front', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.22, w: 0.90, d: 1.44 },
   { id: 'chi_cottage_frame', wall: '#8d9a8a', wall2: '#7a8776', trim: '#e6e0d0', stone: '#8f8c82', roof: '#4d4f4a', roof2: '#3b3c38', window: '#26323a', door: '#3f2d20',
-    houseType: 'cottage', gable: 'side', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.12, w: 0.80, d: 1.34 },
+    houseType: 'frame', gable: 'side', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.20, w: 0.90, d: 1.44 },
   { id: 'chi_cottage_brick', wall: '#8b5340', wall2: '#714132', trim: '#ddd3bd', stone: '#89867d', roof: '#4f4d48', roof2: '#3b3a35', window: '#26323a', door: '#3b2a1f',
-    houseType: 'cottage', gable: 'front', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.12, w: 0.78, d: 1.32 },
+    houseType: 'cottage', gable: 'front', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.16, w: 0.84, d: 1.36 },
+  { id: 'chi_cottage_brown', wall: '#7a4a38', wall2: '#633a2c', trim: '#ddd3bd', stone: '#89867d', roof: '#4f4d48', roof2: '#3b3a35', window: '#26323a', door: '#3b2a1f',
+    houseType: 'cottage', gable: 'front', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.14, w: 0.84, d: 1.36 },
   { id: 'chi_ridge_gable', wall: '#964f3b', wall2: '#7d3f2e', trim: '#e0d6c0', stone: '#938f83', roof: '#4f4b46', roof2: '#3c3935', window: '#26323a', door: '#3d2b20',
-    houseType: 'ridge', style: 'gable', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.28, w: 1.10, d: 1.72 },
+    houseType: 'ridge', style: 'gable', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.32, w: 1.16, d: 1.82 },
   { id: 'chi_ridge_hip', wall: '#b0a99a', wall2: '#968f80', trim: '#e3dbc8', stone: '#928f85', roof: '#4d4d49', roof2: '#3a3a37', window: '#26323a', door: '#3d2b20',
-    houseType: 'ridge', style: 'hip', shop: false, roofType: 'curvedHip', windowType: 'band', floorH: 1.30, w: 1.14, d: 1.78 },
+    houseType: 'ridge', style: 'hip', shop: false, roofType: 'curvedHip', windowType: 'band', floorH: 1.34, w: 1.20, d: 1.88 },
   { id: 'chi_ridge_tower', wall: '#9a523c', wall2: '#82412f', trim: '#e0d6c0', stone: '#938f83', roof: '#4d4a45', roof2: '#393734', window: '#26323a', door: '#3d2b20',
-    houseType: 'ridge', style: 'tower', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.26, w: 1.14, d: 1.78 },
+    houseType: 'ridge', style: 'tower', shop: false, roofType: 'steepGable', windowType: 'band', floorH: 1.30, w: 1.20, d: 1.88 },
   { id: 'chi_ridge_stucco', wall: '#cfc7b4', wall2: '#b6ae99', trim: '#6f6354', stone: '#8f8c82', roof: '#4b4c47', roof2: '#393a36', window: '#26323a', door: '#4a3323',
-    houseType: 'ridge', style: 'hip', shop: false, roofType: 'curvedHip', windowType: 'band', floorH: 1.30, w: 1.12, d: 1.74 },
+    houseType: 'ridge', style: 'hip', shop: false, roofType: 'curvedHip', windowType: 'band', floorH: 1.34, w: 1.18, d: 1.84 },
   { id: 'chi_store', wall: '#8a4d39', wall2: '#713d2d', trim: '#e2d7bd', roof: '#454744', roof2: '#343633', window: '#26323a', door: '#33251c',
     awning: '#3f6a58', sign: '#ead9a8', signText: '#8f2f25',
     houseType: 'store', shop: true, roofType: 'falseFront', windowType: 'band', floorH: 1.28, w: 1.10, d: 1.52 },

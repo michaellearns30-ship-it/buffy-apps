@@ -46,8 +46,8 @@ export function houseLayout(item, era, w, d, fh, H) {
   const ht = era.houseType;
   if (ht === 'bungalow') {
     out.hasBay = true;
-    out.bay = { xBay: baySide * (-w * 0.17), bw: w * 0.56, bz: zf + 0.15, depth: 0.34 };
-    out.door = { x: -baySide * (w * 0.28), half: 0.28, top: 0.24 + Math.min(0.78, H - 0.46) };
+    out.bay = { xBay: baySide * w * 0.17, bw: w * 0.56, bz: zf + 0.17, depth: 0.36 };
+    out.door = { x: -baySide * (w * 0.28), half: 0.28, top: 0.30 + Math.min(0.88, H - 0.50) };
   } else if (ht === 'twflat') {
     out.hasBay = true;
     out.bay = { xBay: baySide * w * 0.2, bw: w * 0.5, bz: zf + 0.16, depth: 0.36 };
