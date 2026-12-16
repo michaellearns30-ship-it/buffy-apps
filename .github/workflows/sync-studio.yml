@@ -4,7 +4,6 @@ permissions:
   contents: write
 jobs:
   sync:
-    if: ${{ hashFiles('_publish/view.patch') != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
