@@ -2,7 +2,7 @@
 // painted straight from the world grid. No post-processing, no second camera.
 
 import * as THREE from './vendor/three.module.js';
-import { ART, styleColour, hexToRgb01, normalizeStyleKey } from './art.js';
+import { ART, styleColour, hexToRgb01, normalizeStyleKey, LEGO_BRICK_COLORS } from './art.js';
 import { Mesh, addBuilding, addTree, addBush, addRock, addLamp, addBench, addWallSegment, addBridge, addSnow, fenceLayout, addFencePost, addFencePanel, TREE_FORMS, TREE_SIZE } from './shapes.js';
 import { bridgeLayout } from './bridge.js';
 import { addCar, addPlatform, addTrack } from './chicago.js';
@@ -96,12 +96,22 @@ void main() {
       col *= 0.9 + w * 0.12;
     }
   } else if (uStyle == 1) {
-    // flat bright colour with a thick dark outline at every edge
-    if (edge) col = mix(col, vec3(0.09, 0.11, 0.13), 0.9);
-    if (id > 1.5 && id < 3.5) {
-      float band = smoothstep(0.47, 0.5, abs(fract(uv.x * 2.0) - 0.5));
-      col *= 1.0 - band * 0.08;
+    // cartoon: flat bold colour, heavy dark seam at region borders, lawn one tone
+    vec3 base = surface(cls(id));
+    vec2 cf = fract(uv * uN);
+    float ink = 0.0;
+    if (edge) {
+      if (cls(idL) != c0) ink = max(ink, 1.0 - smoothstep(0.04, 0.13, cf.x));
+      if (cls(idR) != c0) ink = max(ink, 1.0 - smoothstep(0.04, 0.13, 1.0 - cf.x));
+      if (cls(idD) != c0) ink = max(ink, 1.0 - smoothstep(0.04, 0.13, cf.y));
+      if (cls(idU) != c0) ink = max(ink, 1.0 - smoothstep(0.04, 0.13, 1.0 - cf.y));
     }
+    base = mix(base, vec3(0.07, 0.05, 0.05), ink * 0.94);
+    if (id > 1.5 && id < 3.5) {
+      float band = smoothstep(0.46, 0.5, abs(fract(uv.x * 2.0) - 0.5));
+      base *= 1.0 - band * 0.10;
+    }
+    col = base;
   } else if (uStyle == 2) {
     // stepped blocks, flat colour, hard edge
     // flowers are part of the lawn (same class as grass), so a block takes the
@@ -164,20 +174,26 @@ void main() {
     if (edge) base *= 0.88;
     col = base;
   } else if (uStyle == 7) {
-    // realistic: muted grain, soft worn patches, a quiet dark edge
+    // realistic: daylight ground with fine grain, soft worn patches and faint
+    // paving joints, not the wet blue-grey of Chicago
     vec3 base = surface(cls(id));
-    float grain = hash(floor(uv * 260.0)) * 0.075 + hash(floor(uv * 43.0)) * 0.045;
-    base *= 0.94 + grain;
+    float grain = hash(floor(uv * 300.0)) * 0.07 + hash(floor(uv * 47.0)) * 0.04;
+    base *= 0.95 + grain;
     float worn = sin(uv.x * 8.0 + sin(uv.y * 6.0)) * 0.5 + 0.5;
     base = mix(base, base * 1.06, smoothstep(0.55, 0.9, worn) * 0.35);
+    if (id > 2.5 && id < 3.5) {
+      vec2 pj = abs(fract(uv * 256.0) - 0.5);
+      float joint = smoothstep(0.46, 0.5, max(pj.x, pj.y));
+      base *= 1.0 - joint * 0.12;
+    }
     if (id > 4.5 && id < 5.5) {
       float w = sin((uv.x + uv.y) * 22.0 + uTime * 0.6) * 0.5 + 0.5;
-      base *= 0.94 + w * 0.08;
+      base *= 0.95 + w * 0.07;
     }
-    if (edge) base *= 0.9;
+    if (edge) base *= 0.93;
     col = base;
   } else if (uStyle == 8) {
-    // lego: bright plastic baseplate with a grid of round studs
+    // lego: bright plastic baseplate with a grid of round studs on top
     vec3 base = surface(cls(id));
     base *= 0.98;
     if (id > 4.5 && id < 5.5) {
@@ -186,25 +202,35 @@ void main() {
     } else {
       vec2 sp = fract(uv * 64.0 / 0.4) - 0.5;
       float sd = length(sp);
-      float stud = 1.0 - smoothstep(0.24, 0.29, sd);
-      float ring = smoothstep(0.22, 0.28, sd) * (1.0 - smoothstep(0.3, 0.36, sd));
-      base *= 0.94;
-      base += vec3(0.14) * stud;
-      base *= 1.0 - ring * 0.22;
+      float stud = 1.0 - smoothstep(0.22, 0.28, sd);
+      float ring = smoothstep(0.20, 0.27, sd) * (1.0 - smoothstep(0.3, 0.36, sd));
+      base *= 0.95;
+      base += vec3(0.15) * stud;
+      base *= 1.0 - ring * 0.24;
     }
-    if (edge) base *= 0.9;
+    if (edge) base *= 0.92;
     col = base;
   } else if (uStyle == 9) {
-    // anime: clean flat colour with a thin ink outline at every edge
-    if (edge) col = mix(col, vec3(0.06, 0.08, 0.12), 0.82);
+    // anime: clean flat pastel lawn, thin ink line at region borders, light ripple
+    vec3 base = surface(cls(id));
+    vec2 cf = fract(uv * uN);
+    float ink = 0.0;
+    if (edge) {
+      if (cls(idL) != c0) ink = max(ink, 1.0 - smoothstep(0.02, 0.07, cf.x));
+      if (cls(idR) != c0) ink = max(ink, 1.0 - smoothstep(0.02, 0.07, 1.0 - cf.x));
+      if (cls(idD) != c0) ink = max(ink, 1.0 - smoothstep(0.02, 0.07, cf.y));
+      if (cls(idU) != c0) ink = max(ink, 1.0 - smoothstep(0.02, 0.07, 1.0 - cf.y));
+    }
+    base = mix(base, vec3(0.10, 0.13, 0.22), ink * 0.72);
     if (id > 1.5 && id < 3.5) {
-      float band = smoothstep(0.485, 0.5, abs(fract(uv.x * 2.0) - 0.5));
-      col *= 1.0 - band * 0.05;
+      float band = smoothstep(0.475, 0.5, abs(fract(uv.x * 2.0) - 0.5));
+      base *= 1.0 - band * 0.05;
     }
     if (id > 4.5 && id < 5.5) {
       float w = sin((uv.x + uv.y) * 24.0 + uTime * 0.7) * 0.5 + 0.5;
-      col *= 0.94 + w * 0.1;
+      base *= 0.94 + w * 0.1;
     }
+    col = base;
   } else {
     // clay: warm matte ground with gentle lumps, soft shadow blobs where a
     // piece meets the ground, and a smooth flat blue for water
@@ -732,12 +758,15 @@ float cNoise(vec2 p) {
     return mat;
   }
 
-  // Lego bricks: bright plastic with brick courses and round studs on every
-  // wall. All procedural in the same pass; no extra geometry or draw call.
+  // Lego bricks: smooth molded faces with flush brick seams and mixed bright
+  // brick colours on upright faces. Round studs sit only on flat top faces.
+  // No round shapes are drawn on walls, so no brick reads as a hole.
   legoPatch(mat) {
     const wind = this.windUniform;
+    const palette = LEGO_BRICK_COLORS.map((h) => new THREE.Color(h));
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uWind = wind;
+      shader.uniforms.uLego = { value: palette };
       shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n' + shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -751,32 +780,94 @@ float cNoise(vec2 p) {
       );
       shader.fragmentShader = `varying vec3 vWPos;
 varying vec3 vWN;
+uniform vec3 uLego[8];
+float legoHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 legoBrick(float h) {
+  if (h < 0.125) return uLego[0];
+  if (h < 0.250) return uLego[1];
+  if (h < 0.375) return uLego[2];
+  if (h < 0.500) return uLego[3];
+  if (h < 0.625) return uLego[4];
+  if (h < 0.750) return uLego[5];
+  if (h < 0.875) return uLego[6];
+  return uLego[7];
+}
 ` + shader.fragmentShader.replace(
         '#include <fog_fragment>',
         `vec3 lN = normalize(vWN);
-  if (abs(lN.y) < 0.5) {
-    vec2 lp = vec2(abs(lN.x) > 0.5 ? vWPos.z : vWPos.x, vWPos.y);
-    vec2 bs = vec2(0.56, 0.28);
-    float row = floor(lp.y / bs.y);
-    lp.x += mod(row, 2.0) * bs.x * 0.5;
-    vec2 lf = fract(lp / bs);
-    float jy = 1.0 - smoothstep(0.0, 0.075, min(lf.y, 1.0 - lf.y));
-    float jx = 1.0 - smoothstep(0.0, 0.06, min(lf.x, 1.0 - lf.x));
-    gl_FragColor.rgb *= 1.0 - max(jy, jx) * 0.34;
-    vec2 sc = vec2((lf.x - 0.5) * bs.x, (lf.y - 0.5) * bs.y);
-    float sd = length(sc);
-    float stud = 1.0 - smoothstep(0.075, 0.098, sd);
-    float ring = smoothstep(0.07, 0.092, sd) * (1.0 - smoothstep(0.10, 0.125, sd));
-    float lift = 0.55 + 0.45 * clamp(dot(lN, normalize(vec3(0.35, 0.8, 0.45))), 0.0, 1.0);
-    gl_FragColor.rgb += vec3(0.24) * stud * lift;
-    gl_FragColor.rgb *= 1.0 - ring * 0.30;
-  } else if (lN.y > 0.55) {
-    gl_FragColor.rgb *= 1.06;
+  vec3 lBase = gl_FragColor.rgb;
+  if (lN.y > 0.78) {
+    // flat laid-down face: round studs stand up on the top surface
+    vec2 sp = fract(vWPos.xz / 0.34) - 0.5;
+    float sd = length(sp);
+    float stud = 1.0 - smoothstep(0.14, 0.18, sd);
+    float ring = smoothstep(0.15, 0.19, sd) * (1.0 - smoothstep(0.24, 0.29, sd));
+    vec3 top = lBase * 0.94;
+    top *= 1.0 - ring * 0.34;
+    top += vec3(0.16) * stud;
+    top += vec3(0.06) * stud * smoothstep(0.06, 0.0, sd);
+    gl_FragColor.rgb = top;
+  } else if (lN.y < -0.78) {
+    gl_FragColor.rgb = lBase * 0.72;
+  } else {
+    // upright or sloped face: smooth plastic, flush straight seams only.
+    vec2 bp = vec2(abs(lN.x) > abs(lN.z) ? vWPos.z : vWPos.x, vWPos.y);
+    vec2 bs = vec2(0.52, 0.26);
+    float row = floor(bp.y / bs.y + 0.0001);
+    float ox = mod(row, 2.0) * 0.5;
+    vec2 bf = fract(vec2(bp.x / bs.x + ox, bp.y / bs.y));
+    vec2 bc = vec2(floor(bp.x / bs.x + ox), row);
+    float seam = max(
+      1.0 - smoothstep(0.0, 0.045, min(bf.x, 1.0 - bf.x)),
+      1.0 - smoothstep(0.0, 0.085, min(bf.y, 1.0 - bf.y))
+    );
+    float bl = dot(lBase, vec3(0.299, 0.587, 0.114));
+    vec3 wall = lBase;
+    bool leafGreen = lBase.g > lBase.r * 1.18 && lBase.g > lBase.b * 1.05;
+    if (bl > 0.30 && !leafGreen) {
+      // bright wall and trim bricks pull from the mixed brick box, per brick
+      float h = legoHash(bc + vec2(17.0, 3.0));
+      wall = legoBrick(h);
+      wall *= 0.98 + (1.0 - smoothstep(0.0, 0.16, bf.y)) * 0.05;
+    }
+    wall *= 1.0 - seam * 0.20;
+    if (lN.y > 0.30) wall *= 1.05;
+    gl_FragColor.rgb = wall;
   }
   #include <fog_fragment>`,
       );
     };
-    mat.customProgramCacheKey = () => 'legoPlastic';
+    mat.customProgramCacheKey = () => 'legoBrickBox';
+    return mat;
+  }
+
+  // Anime: clean flat colour with one cel shadow step and a crisp pale top.
+  animePatch(mat) {
+    const wind = this.windUniform;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWind = wind;
+      shader.vertexShader = 'uniform float uWind;\nattribute float sway;\nvarying vec3 vAN;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+  if (sway > 0.0) {
+    float ph = position.x * 0.45 + position.z * 0.32;
+    transformed.x += sin(uWind * 1.35 + ph) * sway;
+    transformed.z += cos(uWind * 1.05 + ph * 1.3) * sway * 0.6;
+  }
+  vAN = normalize(mat3(modelMatrix) * normal);`,
+      );
+      shader.fragmentShader = `varying vec3 vAN;
+` + shader.fragmentShader.replace(
+        '#include <fog_fragment>',
+        `vec3 aN = normalize(vAN);
+  float ndl = dot(aN, normalize(vec3(-0.35, 0.82, 0.45)));
+  float lit = smoothstep(-0.06, 0.10, ndl);
+  gl_FragColor.rgb *= mix(vec3(0.74, 0.80, 0.93), vec3(1.0), lit);
+  gl_FragColor.rgb += vec3(0.025) * smoothstep(0.75, 0.95, aN.y);
+  #include <fog_fragment>`,
+      );
+    };
+    mat.customProgramCacheKey = () => 'animeCel';
     return mat;
   }
 
@@ -820,7 +911,8 @@ varying vec3 vWN;
     return mat;
   }
 
-  // Realistic: fine stone/brick grain and a soft top lift under Lambert light.
+  // Realistic: fine masonry grain and mortar on upright walls, rows of roof
+  // shingles on flatter slopes, and a soft top lift under daylight Lambert.
   realisticPatch(mat) {
     const wind = this.windUniform;
     mat.onBeforeCompile = (shader) => {
@@ -841,25 +933,41 @@ varying vec3 vWN;
 ` + shader.fragmentShader.replace(
         '#include <fog_fragment>',
         `vec3 rN = normalize(vWN);
+  vec3 rBase = gl_FragColor.rgb;
+  float rLum = dot(rBase, vec3(0.299, 0.587, 0.114));
   vec2 ruv = abs(rN.x) > 0.5 ? vec2(vWPos.z, vWPos.y) : (abs(rN.z) > 0.5 ? vec2(vWPos.x, vWPos.y) : vWPos.xz);
-  float rn = fract(sin(dot(floor(ruv * 12.0), vec2(12.9898, 78.233))) * 43758.5453);
+  float rn = fract(sin(dot(floor(ruv * 22.0), vec2(12.9898, 78.233))) * 43758.5453);
   float rm = sin(ruv.x * 2.7 + sin(ruv.y * 1.9) * 1.4) * 0.5 + 0.5;
-  gl_FragColor.rgb *= 0.95 + rn * 0.06 + rm * 0.035;
-  if (abs(rN.y) < 0.5) {
-    vec2 bp = vec2(abs(rN.x) > 0.5 ? vWPos.z : vWPos.x, vWPos.y);
-    float row = floor(bp.y / 0.36);
-    bp.x += mod(row, 2.0) * 0.27;
-    vec2 bf = fract(bp / vec2(0.54, 0.36));
-    float my = 1.0 - smoothstep(0.0, 0.055, min(bf.y, 1.0 - bf.y));
-    float mx = 1.0 - smoothstep(0.0, 0.04, min(bf.x, 1.0 - bf.x));
-    float bh = fract(sin(dot(vec2(floor(bp.x / 0.54), row), vec2(12.9, 78.2))) * 43758.5453);
-    gl_FragColor.rgb *= (0.93 + bh * 0.09) * (1.0 - max(my, mx) * 0.16);
+  gl_FragColor.rgb *= 0.95 + rn * 0.065 + rm * 0.03;
+  float ra = abs(rN.y);
+  if (ra < 0.24) {
+    // upright wall: small brick/stone courses with pale mortar joints
+    if (rLum > 0.18) {
+      vec2 bp = vec2(abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x, vWPos.y);
+      float row = floor(bp.y / 0.26);
+      bp.x += mod(row, 2.0) * 0.26;
+      vec2 bf = fract(bp / vec2(0.52, 0.26));
+      float my = 1.0 - smoothstep(0.0, 0.06, min(bf.y, 1.0 - bf.y));
+      float mx = 1.0 - smoothstep(0.0, 0.04, min(bf.x, 1.0 - bf.x));
+      float bh = fract(sin(dot(vec2(floor(bp.x / 0.52), row), vec2(12.9, 78.2))) * 43758.5453);
+      gl_FragColor.rgb *= (0.91 + bh * 0.15) * (1.0 - max(my, mx) * 0.22);
+    }
+  } else if (ra < 0.78) {
+    // sloping roof: overlapping shingle rows with cut tabs
+    vec2 rf = vec2(abs(rN.x) > abs(rN.z) ? vWPos.z : vWPos.x, vWPos.y);
+    float srow = floor(rf.y / 0.16 + 0.001);
+    float soff = mod(srow, 2.0) * 0.16;
+    vec2 sf = fract(vec2(rf.x / 0.30 + soff, rf.y / 0.16));
+    float edge = 1.0 - smoothstep(0.0, 0.10, sf.y);
+    float cut = 1.0 - smoothstep(0.0, 0.05, min(sf.x, 1.0 - sf.x));
+    float sh = fract(sin(dot(vec2(floor(rf.x / 0.30 + soff), srow), vec2(12.9898, 78.233))) * 43758.5453);
+    gl_FragColor.rgb *= (0.90 + sh * 0.16) * (1.0 - max(edge * 0.28, cut * 0.18));
   }
-  gl_FragColor.rgb *= 0.97 + clamp(rN.y, 0.0, 1.0) * 0.06;
+  gl_FragColor.rgb *= 0.97 + clamp(rN.y, 0.0, 1.0) * 0.055;
   #include <fog_fragment>`,
       );
     };
-    mat.customProgramCacheKey = () => 'realisticGrain';
+    mat.customProgramCacheKey = () => 'realisticMasonry';
     return mat;
   }
 
@@ -876,6 +984,7 @@ varying vec3 vWN;
     else if (s.lego) mat = this.legoPatch(new THREE.MeshLambertMaterial({ vertexColors: true }));
     else if (s.minecraft) mat = this.minecraftPatch(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
     else if (s.realistic) mat = this.realisticPatch(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    else if (s.anime) mat = this.animePatch(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
     else if (s.flat || s.blocky) mat = this.windPatch(new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
     else mat = this.windPatch(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: false }));
     this.solidMats.set(key, mat);

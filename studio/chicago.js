@@ -22,12 +22,23 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
   const clay = !!style.clay;
   const lite = !!style.lowpoly;
   const neon = !!style.neon;
+  const anime = !!style.anime;
+  const cartoon = !!style.cartoon;
+  const realistic = !!style.realistic;
+  const lego = !!style.lego;
 
   const wall = neon ? shade(era.wall, -0.94) : era.wall;
   const wallAlt = neon ? shade(era.wall2, -0.94) : era.wall2;
   const trim = neon ? shade(era.trim, -0.82) : era.trim;
-  const roofA = neon ? shade(era.roof, -0.93) : era.roof;
-  const roofB = neon ? shade(era.roof2, -0.93) : era.roof2;
+  let roofA = neon ? shade(era.roof, -0.93) : era.roof;
+  let roofB = neon ? shade(era.roof2, -0.93) : era.roof2;
+  if (lego) {
+    // each roof gets its own bright plastic colour instead of one grey for all
+    const roofs = ['#e63b2e', '#2f8fe8', '#34c44a', '#f2c21a', '#ff8a1f', '#35c5d6'];
+    const ri = Math.abs(Math.floor(seed || 1)) % roofs.length;
+    roofA = roofs[ri];
+    roofB = roofs[(ri + 2) % roofs.length];
+  }
   const doorC = neon ? shade(era.door, -0.7) : era.door;
   const stone = neon ? wallAlt : (era.stone || '#8f8c82');
   const stoneDark = neon ? wallAlt : shade(era.stone || '#8f8c82', -0.12);
@@ -38,7 +49,32 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
     return g[Math.floor(Math.abs((seed || 1) + (i || 0) * 5)) % g.length];
   };
 
+  // Style shapes: Anime trims are thin and delicate, Cartoon trims are heavy
+  // and chunky, and Lego parts are thick blocks with no razor edges.
   const B = (x, y, z, sx, sy, sz, hex) => {
+    if (anime) {
+      const mn = Math.min(sx, sy, sz);
+      if (mn < 0.14) {
+        if (sx === mn) sx = Math.max(0.022, sx * 0.62);
+        else if (sy === mn) sy = Math.max(0.022, sy * 0.62);
+        else sz = Math.max(0.022, sz * 0.62);
+      }
+    } else if (cartoon) {
+      const mn = Math.min(sx, sy, sz);
+      if (mn < 0.16) {
+        const grow = 1.45;
+        if (sx === mn) sx *= grow;
+        else if (sy === mn) sy *= grow;
+        else sz *= grow;
+      }
+    } else if (lego) {
+      const mn = Math.min(sx, sy, sz);
+      if (mn < 0.10) {
+        if (sx === mn) sx = 0.10;
+        else if (sy === mn) sy = 0.10;
+        else sz = 0.10;
+      }
+    }
     if (clay && Math.min(sx, sy, sz) > 0.1) m.rbox(x, y, z, sx, sy, sz, hex, Math.min(0.09, Math.min(sx, sy, sz) * 0.24));
     else m.box(x, y, z, sx, sy, sz, hex);
   };
@@ -52,6 +88,46 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       return;
     }
     if (lite) { B(x, y, zf + 0.02, ww, wh, 0.06, hex); return; }
+    if (lego) {
+      // chunky toy window: thick white frame and one flat glass block
+      m.box(x, y, zf + 0.015, ww + 0.14, wh + 0.14, 0.055, '#f7f7f2');
+      m.box(x, y, zf + 0.048, ww, wh, 0.055, hex);
+      m.box(x, y - wh / 2 - 0.09, zf + 0.06, ww + 0.25, 0.09, 0.14, '#aab2bb');
+      return;
+    }
+    if (anime) {
+      // delicate shape: tall narrow pane, thin frame and one fine mullion
+      const w2 = ww * 0.80, h2 = wh * 1.20;
+      m.box(x, y, zf + 0.012, w2 + 0.07, h2 + 0.07, 0.035, trim);
+      m.box(x, y, zf + 0.036, w2, h2, 0.04, hex);
+      m.box(x, y, zf + 0.064, 0.018, h2, 0.018, shade(trim, -0.30));
+      m.box(x, y - h2 / 2 - 0.045, zf + 0.046, w2 + 0.13, 0.032, 0.08, trim);
+      m.box(x, y + h2 / 2 + 0.042, zf + 0.036, w2 + 0.10, 0.028, 0.065, trim);
+      return;
+    }
+    if (cartoon) {
+      // oversized simple window, deep bold frame, no small cross bars
+      const w2 = ww * 1.12, h2 = wh * 1.08;
+      m.box(x, y, zf + 0.015, w2 + 0.24, h2 + 0.24, 0.07, trim);
+      m.box(x, y, zf + 0.054, w2, h2, 0.075, hex);
+      m.box(x, y - h2 / 2 - 0.15, zf + 0.066, w2 + 0.40, 0.15, 0.17, trim);
+      m.box(x, y + h2 / 2 + 0.15, zf + 0.06, w2 + 0.34, 0.13, 0.14, trim);
+      return;
+    }
+    if (realistic) {
+      // stone lintel and sill, projecting keystone, double-hung sash and a
+      // soft pale reflection on the upper glass
+      m.box(x, y, zf + 0.01, ww + 0.15, wh + 0.15, 0.045, trim);
+      m.box(x, y, zf + 0.038, ww, wh, 0.05, hex);
+      m.box(x, y, zf + 0.067, 0.028, wh, 0.016, shade(trim, -0.32));
+      m.box(x, y + wh * 0.08, zf + 0.067, ww, 0.028, 0.016, shade(trim, -0.32));
+      m.box(x, y + wh * 0.20, zf + 0.064, ww * 0.78, wh * 0.07, 0.012, shade(hex, 0.34));
+      m.box(x, y + wh / 2 + 0.10, zf + 0.055, ww + 0.28, 0.085, 0.15, trim);
+      m.box(x, y + wh / 2 + 0.155, zf + 0.05, ww * 0.20, 0.065, 0.11, shade(trim, 0.10));
+      m.box(x, y - wh / 2 - 0.105, zf + 0.068, ww + 0.32, 0.075, 0.20, trim);
+      m.box(x, y - wh / 2 - 0.165, zf + 0.055, ww + 0.18, 0.045, 0.10, shade(trim, -0.22));
+      return;
+    }
     B(x, y, zf + 0.015, ww + 0.11, wh + 0.11, 0.055, trim);
     B(x, y, zf + 0.045, ww, wh, 0.06, hex);
     if (ww > 0.3) {
@@ -71,12 +147,67 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
       return;
     }
     if (lite) return;
+    if (lego) {
+      m.box(xw + sx * 0.015, y, z, 0.05, wh + 0.14, ww + 0.14, '#f7f7f2');
+      m.box(xw + sx * 0.05, y, z, 0.05, wh, ww, hex);
+      return;
+    }
+    if (anime) {
+      const w2 = ww * 0.84, h2 = wh * 1.18;
+      m.box(xw + sx * 0.012, y, z, 0.032, h2 + 0.06, w2 + 0.06, trim);
+      m.box(xw + sx * 0.036, y, z, 0.036, h2, w2, hex);
+      return;
+    }
+    if (cartoon) {
+      const w2 = ww * 1.12, h2 = wh * 1.10;
+      m.box(xw + sx * 0.02, y, z, 0.06, h2 + 0.20, w2 + 0.20, trim);
+      m.box(xw + sx * 0.055, y, z, 0.065, h2, w2, hex);
+      return;
+    }
+    if (realistic) {
+      m.box(xw + sx * 0.012, y, z, 0.045, wh + 0.14, ww + 0.14, trim);
+      m.box(xw + sx * 0.042, y, z, 0.05, wh, ww, hex);
+      m.box(xw + sx * 0.07, y + wh * 0.08, z, 0.016, 0.028, ww, shade(trim, -0.32));
+      m.box(xw + sx * 0.055, y + wh / 2 + 0.085, z, 0.14, 0.075, ww + 0.24, trim);
+      m.box(xw + sx * 0.065, y - wh / 2 - 0.09, z, 0.18, 0.065, ww + 0.28, trim);
+      return;
+    }
     B(xw + sx * 0.02, y, z, 0.055, wh + 0.1, ww + 0.1, trim);
     B(xw + sx * 0.05, y, z, 0.06, wh, ww, hex);
   };
 
   const door = (x, yBase, zf, dw, dh, hex) => {
     if (clay) { m.cpanel(x, yBase + dh / 2, zf, dw, dh, hex, 1, shade(wall, -0.35)); return; }
+    if (lego) {
+      m.box(x, yBase + (dh + 0.08) / 2, zf + 0.012, dw + 0.14, dh + 0.08, 0.055, '#f7f7f2');
+      m.box(x, yBase + dh / 2, zf + 0.048, dw, dh, 0.055, hex);
+      m.box(x + dw * 0.28, yBase + dh * 0.48, zf + 0.09, 0.09, 0.09, 0.05, '#f2c21a');
+      return;
+    }
+    if (anime) {
+      const dw2 = dw * 0.84, dh2 = dh * 1.07;
+      m.box(x, yBase + dh2 / 2, zf + 0.01, dw2 + 0.075, dh2 + 0.06, 0.04, trim);
+      m.box(x, yBase + dh2 / 2, zf + 0.036, dw2, dh2, 0.042, hex);
+      m.box(x + dw2 * 0.30, yBase + dh2 * 0.48, zf + 0.07, 0.028, 0.028, 0.02, trim);
+      return;
+    }
+    if (cartoon) {
+      const dw2 = dw * 1.18, dh2 = dh * 1.10;
+      m.box(x, yBase + dh2 / 2, zf + 0.015, dw2 + 0.22, dh2 + 0.12, 0.065, trim);
+      m.box(x, yBase + dh2 / 2, zf + 0.054, dw2, dh2, 0.068, hex);
+      m.box(x + dw2 * 0.30, yBase + dh2 * 0.46, zf + 0.10, 0.085, 0.085, 0.05, trim);
+      return;
+    }
+    if (realistic) {
+      m.box(x, yBase + dh / 2, zf + 0.012, dw + 0.18, dh + 0.12, 0.05, trim);
+      m.box(x, yBase + dh / 2, zf + 0.04, dw, dh, 0.05, hex);
+      m.box(x, yBase + dh * 0.30, zf + 0.073, dw * 0.68, dh * 0.32, 0.016, shade(hex, -0.18));
+      m.box(x, yBase + dh * 0.70, zf + 0.073, dw * 0.68, dh * 0.32, 0.016, shade(hex, -0.18));
+      m.box(x, yBase + dh * 0.90, zf + 0.073, dw * 0.86, dh * 0.10, 0.018, shade(hex, 0.28));
+      m.box(x, yBase + dh + 0.105, zf + 0.055, dw + 0.30, 0.085, 0.15, trim);
+      m.box(x + dw * 0.30, yBase + dh * 0.48, zf + 0.09, 0.038, 0.09, 0.04, '#b08d45');
+      return;
+    }
     B(x, yBase + dh / 2, zf + 0.02, dw + 0.13, dh + 0.08, 0.06, trim);
     B(x, yBase + dh / 2, zf + 0.05, dw, dh, 0.06, hex);
     if (!lite) B(x + dw * 0.28, yBase + dh * 0.48, zf + 0.085, 0.045, 0.06, 0.025, trim);
@@ -92,67 +223,128 @@ function addChicagoHouseBody(m, item, era, style, w, d, fh, H, r, seed) {
   const steps = (x, zWall, yBase, count, width, hex) => {
     for (let i = 0; i < count; i++) {
       const top = yBase * (count - i) / (count + 0.4);
-      if (top > 0.02) B(x, top / 2, zWall + 0.14 + i * 0.22, width, top, 0.24, hex);
+      if (top > 0.02) {
+        if (cartoon) B(x, top / 2, zWall + 0.14 + i * 0.24, width * 1.14, top * 1.08, 0.27, hex);
+        else if (anime) B(x, top / 2, zWall + 0.13 + i * 0.20, width * 0.86, top, 0.21, hex);
+        else B(x, top / 2, zWall + 0.14 + i * 0.22, width, top, 0.24, hex);
+      }
     }
   };
 
   const chimney = (x, z, y0, y1) => {
-    B(x, (y0 + y1) / 2, z, 0.34, y1 - y0, 0.34, stone);
-    B(x, y1 + 0.04, z, 0.44, 0.1, 0.44, trim);
+    if (anime) {
+      B(x, (y0 + y1) / 2, z, 0.25, y1 - y0, 0.25, stone);
+      B(x, y1 + 0.035, z, 0.33, 0.06, 0.33, trim);
+      B(x, y1 + 0.10, z, 0.16, 0.10, 0.16, shade(stone, -0.12));
+    } else if (cartoon) {
+      B(x, (y0 + y1) / 2, z, 0.50, y1 - y0, 0.50, stone);
+      B(x, y1 + 0.07, z, 0.68, 0.15, 0.68, trim);
+    } else if (lego) {
+      B(x, (y0 + y1) / 2, z, 0.44, y1 - y0, 0.44, stone);
+      B(x, y1 + 0.055, z, 0.58, 0.12, 0.58, '#aab2bb');
+    } else if (realistic) {
+      B(x, (y0 + y1) / 2, z, 0.38, y1 - y0, 0.38, stone);
+      B(x, y1 + 0.035, z, 0.48, 0.08, 0.48, shade(stone, -0.12));
+      B(x, y1 + 0.105, z, 0.56, 0.075, 0.56, trim);
+      for (const s of [-1, 1]) B(x + s * 0.14, y1 + 0.20, z, 0.12, 0.16, 0.12, '#a86448');
+    } else {
+      B(x, (y0 + y1) / 2, z, 0.34, y1 - y0, 0.34, stone);
+      B(x, y1 + 0.04, z, 0.44, 0.1, 0.44, trim);
+    }
   };
 
   // Low hipped roof: four slopes, a short ridge, a fascia board. Clay gets two
   // soft stacked slabs; low-poly gets four flat faces with no trim.
   const hipRoof = (cx, cz, rw, rd, y, rise, over, colA, colB, ridgeFrac) => {
-    const hw = rw / 2 + over, hd = rd / 2 + over;
     if (clay) {
       B(cx, y + rise * 0.3, cz, rw + over * 2, rise * 0.58, rd + over * 2, colA);
       B(cx, y + rise * 0.72, cz, rw * 0.72 + over, rise * 0.5, rd * 0.68 + over, colB);
       return;
     }
+    // Anime: small delicate eaves and a taller roof. Cartoon: a big heavy
+    // overhang and a low chunky roof. Realistic: classical eaves with gutter.
+    const ov = anime ? over * 0.60 : cartoon ? over * 1.55 : realistic ? over * 1.12 : over;
+    const rr = anime ? rise * 1.14 : cartoon ? rise * 0.84 : realistic ? rise * 1.08 : rise;
+    const hw = rw / 2 + ov, hd = rd / 2 + ov;
     const rh = Math.max(0.08, hw * ridgeFrac);
-    m.quadN([cx - hw, y, cz + hd], [cx + hw, y, cz + hd], [cx + rh, y + rise, cz], [cx - rh, y + rise, cz], colA, 0, 1, 1);
-    m.quadN([cx + hw, y, cz - hd], [cx - hw, y, cz - hd], [cx - rh, y + rise, cz], [cx + rh, y + rise, cz], colA, 0, 1, -1);
-    m.triN([cx + hw, y, cz + hd], [cx + hw, y, cz - hd], [cx + rh, y + rise, cz], colB, 1, 1, 0);
-    m.triN([cx - hw, y, cz - hd], [cx - hw, y, cz + hd], [cx - rh, y + rise, cz], colB, -1, 1, 0);
+    m.quadN([cx - hw, y, cz + hd], [cx + hw, y, cz + hd], [cx + rh, y + rr, cz], [cx - rh, y + rr, cz], colA, 0, 1, 1);
+    m.quadN([cx + hw, y, cz - hd], [cx - hw, y, cz - hd], [cx - rh, y + rr, cz], [cx + rh, y + rr, cz], colA, 0, 1, -1);
+    m.triN([cx + hw, y, cz + hd], [cx + hw, y, cz - hd], [cx + rh, y + rr, cz], colB, 1, 1, 0);
+    m.triN([cx - hw, y, cz - hd], [cx - hw, y, cz + hd], [cx - rh, y + rr, cz], colB, -1, 1, 0);
     if (!lite) {
-      B(cx, y - 0.04, cz + hd, hw * 2, 0.08, 0.1, trim);
-      B(cx, y - 0.04, cz - hd, hw * 2, 0.08, 0.1, trim);
-      B(cx + hw, y - 0.04, cz, 0.1, 0.08, hd * 2, trim);
-      B(cx - hw, y - 0.04, cz, 0.1, 0.08, hd * 2, trim);
+      const fhT = cartoon ? 0.17 : anime ? 0.035 : realistic ? 0.085 : 0.08;
+      B(cx, y - 0.04, cz + hd, hw * 2, fhT, 0.1, trim);
+      B(cx, y - 0.04, cz - hd, hw * 2, fhT, 0.1, trim);
+      B(cx + hw, y - 0.04, cz, 0.1, fhT, hd * 2, trim);
+      B(cx - hw, y - 0.04, cz, 0.1, fhT, hd * 2, trim);
+      if (anime) for (const s of [-1, 1]) B(cx + s * (rh + 0.06), y + rr + 0.10, cz, 0.055, 0.16, 0.08, trim);
+      if (realistic) {
+        const gc = shade(trim, -0.38);
+        B(cx, y - fhT * 0.5 - 0.02, cz + hd + 0.06, hw * 2 + 0.05, 0.065, 0.09, gc);
+        B(cx, y - fhT * 0.5 - 0.02, cz - hd - 0.06, hw * 2 + 0.05, 0.065, 0.09, gc);
+        B(cx + hw + 0.06, y - fhT * 0.5 - 0.02, cz, 0.09, 0.065, hd * 2 + 0.05, gc);
+        B(cx - hw - 0.06, y - fhT * 0.5 - 0.02, cz, 0.09, 0.065, hd * 2 + 0.05, gc);
+        B(cx + hw + 0.055, y / 2, cz + hd - 0.015, 0.06, y - 0.14, 0.06, gc);
+      }
     }
-    B(cx, y + rise + 0.03, cz, rh * 2 + 0.18, 0.1, 0.16, colB);
+    B(cx, y + rr + 0.04, cz, rh * 2 + (cartoon ? 0.32 : anime ? 0.12 : 0.18), cartoon ? 0.16 : anime ? 0.06 : 0.1, cartoon ? 0.24 : anime ? 0.11 : 0.16, colB);
+    if (realistic) {
+      const tiles = Math.max(2, Math.round((rh * 2) / 0.36));
+      for (let i = 0; i <= tiles; i++) B(cx - rh + (i / tiles) * rh * 2, y + rr + 0.12, cz, 0.17, 0.045, 0.19, shade(colB, 0.12));
+    }
   };
 
   // Gable roof. ridgeZ true: the ridge runs front to back, so the gable triangle
   // faces the street (front gable). False: the ridge runs left to right.
   const gable = (cx, cz, rw, rd, y, rise, over, colA, colB, ridgeZ, gableHex) => {
-    const hw = rw / 2 + over, hd = rd / 2 + over;
     if (clay) {
       B(cx, y + rise * 0.28, cz, rw + over * 2, rise * 0.52, rd + over * 2, colA);
       if (ridgeZ) B(cx, y + rise * 0.7, cz, rw * 0.56 + 0.24, rise * 0.46, rd + over * 2 + 0.18, colB);
       else B(cx, y + rise * 0.7, cz, rw + over * 2 + 0.18, rise * 0.46, rd * 0.56 + 0.24, colB);
       return;
     }
+    const ov = anime ? over * 0.60 : cartoon ? over * 1.55 : realistic ? over * 1.12 : over;
+    const rr = anime ? rise * 1.18 : cartoon ? rise * 0.80 : realistic ? rise * 1.10 : rise;
+    const hw = rw / 2 + ov, hd = rd / 2 + ov;
+    const fhT = cartoon ? 0.17 : anime ? 0.035 : realistic ? 0.085 : 0.08;
     if (ridgeZ) {
-      m.quadN([cx - hw, y, cz + hd], [cx - hw, y, cz - hd], [cx, y + rise, cz - hd], [cx, y + rise, cz + hd], colA, -1, 1, 0);
-      m.quadN([cx + hw, y, cz - hd], [cx + hw, y, cz + hd], [cx, y + rise, cz + hd], [cx, y + rise, cz - hd], colB, 1, 1, 0);
-      m.triN([cx - rw / 2, y, cz + rd / 2], [cx + rw / 2, y, cz + rd / 2], [cx, y + rise, cz + rd / 2], gableHex, 0, 0, 1);
-      m.triN([cx + rw / 2, y, cz - rd / 2], [cx - rw / 2, y, cz - rd / 2], [cx, y + rise, cz - rd / 2], gableHex, 0, 0, -1);
+      m.quadN([cx - hw, y, cz + hd], [cx - hw, y, cz - hd], [cx, y + rr, cz - hd], [cx, y + rr, cz + hd], colA, -1, 1, 0);
+      m.quadN([cx + hw, y, cz - hd], [cx + hw, y, cz + hd], [cx, y + rr, cz + hd], [cx, y + rr, cz - hd], colB, 1, 1, 0);
+      m.triN([cx - rw / 2, y, cz + rd / 2], [cx + rw / 2, y, cz + rd / 2], [cx, y + rr, cz + rd / 2], gableHex, 0, 0, 1);
+      m.triN([cx + rw / 2, y, cz - rd / 2], [cx - rw / 2, y, cz - rd / 2], [cx, y + rr, cz - rd / 2], gableHex, 0, 0, -1);
       if (!lite) {
-        B(cx, y + rise + 0.03, cz, 0.15, 0.1, rd + over * 2, colB);
-        B(cx, y - 0.04, cz + hd, hw * 2, 0.08, 0.1, trim);
-        B(cx, y - 0.04, cz - hd, hw * 2, 0.08, 0.1, trim);
+        B(cx, y + rr + 0.04, cz, cartoon ? 0.26 : anime ? 0.07 : 0.15, cartoon ? 0.15 : anime ? 0.055 : 0.1, rd + ov * 2, colB);
+        B(cx, y - 0.04, cz + hd, hw * 2, fhT, 0.1, trim);
+        B(cx, y - 0.04, cz - hd, hw * 2, fhT, 0.1, trim);
+        if (cartoon) B(cx, y + rr * 0.30, cz + rd / 2 + 0.04, 0.18, rr * 0.62, 0.13, trim);
+        if (anime) B(cx, y + rr + 0.12, cz, 0.05, 0.17, 0.07, trim);
+        if (realistic) {
+          const gc = shade(trim, -0.38);
+          B(cx, y - fhT * 0.5 - 0.02, cz + hd + 0.06, hw * 2 + 0.05, 0.065, 0.09, gc);
+          B(cx, y - fhT * 0.5 - 0.02, cz - hd - 0.06, hw * 2 + 0.05, 0.065, 0.09, gc);
+          B(cx + hw + 0.055, y / 2, cz + hd - 0.015, 0.06, y - 0.14, 0.06, gc);
+          const tiles = Math.max(2, Math.round((rd + ov * 2) / 0.38));
+          for (let i = 0; i <= tiles; i++) B(cx, y + rr + 0.12, cz - rd / 2 - ov + (i / tiles) * (rd + ov * 2), 0.19, 0.045, 0.18, shade(colB, 0.12));
+        }
       }
     } else {
-      m.quadN([cx - hw, y, cz + hd], [cx + hw, y, cz + hd], [cx + hw, y + rise, cz], [cx - hw, y + rise, cz], colA, 0, 1, 1);
-      m.quadN([cx + hw, y, cz - hd], [cx - hw, y, cz - hd], [cx - hw, y + rise, cz], [cx + hw, y + rise, cz], colB, 0, 1, -1);
-      m.triN([cx + rw / 2, y, cz - rd / 2], [cx + rw / 2, y, cz + rd / 2], [cx + rw / 2, y + rise, cz], gableHex, 1, 0, 0);
-      m.triN([cx - rw / 2, y, cz + rd / 2], [cx - rw / 2, y, cz - rd / 2], [cx - rw / 2, y + rise, cz], gableHex, -1, 0, 0);
+      m.quadN([cx - hw, y, cz + hd], [cx + hw, y, cz + hd], [cx + hw, y + rr, cz], [cx - hw, y + rr, cz], colA, 0, 1, 1);
+      m.quadN([cx + hw, y, cz - hd], [cx - hw, y, cz - hd], [cx - hw, y + rr, cz], [cx + hw, y + rr, cz], colB, 0, 1, -1);
+      m.triN([cx + rw / 2, y, cz - rd / 2], [cx + rw / 2, y, cz + rd / 2], [cx + rw / 2, y + rr, cz], gableHex, 1, 0, 0);
+      m.triN([cx - rw / 2, y, cz + rd / 2], [cx - rw / 2, y, cz - rd / 2], [cx - rw / 2, y + rr, cz], gableHex, -1, 0, 0);
       if (!lite) {
-        B(cx, y + rise + 0.03, cz, rw + over * 2, 0.1, 0.15, colB);
-        B(cx + hw, y - 0.04, cz, 0.1, 0.08, hd * 2, trim);
-        B(cx - hw, y - 0.04, cz, 0.1, 0.08, hd * 2, trim);
+        B(cx, y + rr + 0.04, cz, rw + ov * 2, cartoon ? 0.15 : anime ? 0.055 : 0.1, cartoon ? 0.24 : anime ? 0.07 : 0.15, colB);
+        B(cx + hw, y - 0.04, cz, 0.1, fhT, hd * 2, trim);
+        B(cx - hw, y - 0.04, cz, 0.1, fhT, hd * 2, trim);
+        if (anime) for (const s of [-1, 1]) B(cx + s * (hw - 0.05), y + rr + 0.10, cz, 0.055, 0.15, 0.07, trim);
+        if (realistic) {
+          const gc = shade(trim, -0.38);
+          B(cx + hw + 0.06, y - fhT * 0.5 - 0.02, cz, 0.09, 0.065, hd * 2 + 0.05, gc);
+          B(cx - hw - 0.06, y - fhT * 0.5 - 0.02, cz, 0.09, 0.065, hd * 2 + 0.05, gc);
+          B(cx - hw - 0.055, y / 2, cz + hd - 0.015, 0.06, y - 0.14, 0.06, gc);
+          const tiles = Math.max(2, Math.round((rw + ov * 2) / 0.36));
+          for (let i = 0; i <= tiles; i++) B(cx - rw / 2 - ov + (i / tiles) * (rw + ov * 2), y + rr + 0.12, cz, 0.18, 0.045, 0.19, shade(colB, 0.12));
+        }
       }
     }
   };

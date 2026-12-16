@@ -47,20 +47,21 @@ export const ART = {
     width: 1.0, floorH: 1.0,
   },
   cartoon: {
-    sky: '#bfe6f5',
-    fog: '#bfe6f5', fogNear: 55, fogFar: 120,
+    sky: '#7fd3ff',
+    fog: '#8bd8ff', fogNear: 70, fogFar: 185,
     sun: '#fff3c4', sunI: 1.55,
     ambientSky: '#dff2ff', ambientGround: '#a7d9a0', ambientI: 2.1,
-    ground: ['#000000', '#69c05a', '#727a84', '#e9eef0', '#c79a5e', '#4aa9e0', '#8ede6e'],
+    ground: ['#000000', '#52d45c', '#8d97a6', '#fff6e0', '#d89a52', '#2f9fe8', '#ffd83d'],
     wet: 0,
-    grass: { count: 2000, flowerCount: 400, height: 0.4, radius: 10 },
-    leaf: ['#3fae54', '#54c85f', '#2f9448'],
-    trunk: '#8a5a3a',
-    rock: '#a9b0b6', metal: '#7e8b93', wood: '#b3743f',
-    outline: true, outlineCol: '#141a20', outlineSize: 0.06,
+    grass: { count: 1600, flowerCount: 200, height: 0.42, radius: 10 },
+    leaf: ['#2fbf4e', '#46d45b', '#229e3b'],
+    trunk: '#9a5b2e',
+    rock: '#aeb7c2', metal: '#788692', wood: '#c07a36',
+    outline: true, outlineCol: '#1a1111', outlineSize: 0.11,
     flat: true,
+    cartoon: true,
     blocky: 0,
-    width: 1.22, floorH: 0.86,
+    width: 1.28, floorH: 0.80,
   },
   pixel: {
     sky: '#2b3a56',
@@ -167,42 +168,42 @@ export const ART = {
     clayShadow: '#a8826a',
     minThick: 0.06,
   },
-  // Muted real brick and stone, softer light. Every colour is pulled toward
-  // warm grey stone, and the ground has fine grain instead of wet patches.
+  // Real brick and stone in neutral daylight. Less fog, natural wall hues,
+  // extra trim, gutters, shingle rows and window frames in geometry and shader.
   realistic: {
-    sky: '#c9d2d2',
-    fog: '#c9c5b8', fogNear: 34, fogFar: 112,
-    sun: '#fff1d8', sunI: 0.9,
-    ambientSky: '#e6e0d4', ambientGround: '#5a554c', ambientI: 0.95,
-    ground: ['#000000', '#76875e', '#6e6f6b', '#b0aca1', '#8c7459', '#4e6774', '#7d8a60'],
+    sky: '#b9d2e4',
+    fog: '#c7d8e2', fogNear: 62, fogFar: 185,
+    sun: '#fff4e0', sunI: 1.25,
+    ambientSky: '#e8f1f6', ambientGround: '#8b8d7d', ambientI: 1.08,
+    ground: ['#000000', '#7d9860', '#858782', '#c2beb1', '#987f63', '#587f94', '#8aa16d'],
     wet: 0,
-    grass: { count: 1700, flowerCount: 180, height: 0.25, radius: 10 },
-    leaf: ['#5f7b55', '#6d8a60', '#516b4b'],
-    trunk: '#6f5945',
-    rock: '#9b978e', metal: '#85888b', wood: '#80674f',
+    grass: { count: 1800, flowerCount: 200, height: 0.26, radius: 10 },
+    leaf: ['#64855b', '#769668', '#55754e'],
+    trunk: '#715b47',
+    rock: '#a5a095', metal: '#8c9093', wood: '#8b7055',
     outline: false,
     flat: false,
     blocky: 0,
-    width: 1.0, floorH: 1.0,
+    width: 0.95, floorH: 1.07,
     realistic: true,
   },
-  // Bright injection-moulded plastic. Colours snap to a small box of toy
-  // colours; the shader draws brick courses and round studs on every wall.
+  // Bright injection-moulded plastic. Smooth brick faces with straight seams
+  // and mixed brick-box colours; round studs sit on flat top faces only.
   lego: {
-    sky: '#7ed3ff',
-    fog: '#7ed3ff', fogNear: 48, fogFar: 135,
-    sun: '#ffffff', sunI: 1.15,
-    ambientSky: '#ffffff', ambientGround: '#a6c8dc', ambientI: 1.18,
-    ground: ['#000000', '#4ccf5c', '#8a94a4', '#eef0f2', '#e0a25a', '#2f9eea', '#ff77b0'],
+    sky: '#74cfff',
+    fog: '#8fd8ff', fogNear: 62, fogFar: 170,
+    sun: '#ffffff', sunI: 1.22,
+    ambientSky: '#ffffff', ambientGround: '#a8cbe0', ambientI: 1.15,
+    ground: ['#000000', '#3ec24d', '#8b96a3', '#f2f4f6', '#e09a3e', '#2a8fe0', '#f2c21a'],
     wet: 0,
-    grass: { count: 800, flowerCount: 150, height: 0.3, radius: 10 },
-    leaf: ['#36c94c', '#52dc5e', '#29b53f'],
-    trunk: '#c4793a',
-    rock: '#9aa4ae', metal: '#cfd4da', wood: '#de9d48',
+    grass: { count: 700, flowerCount: 120, height: 0.26, radius: 10 },
+    leaf: ['#2fbf44', '#46d45b', '#20a437'],
+    trunk: '#c27b35',
+    rock: '#9aa4ae', metal: '#c9d0d8', wood: '#d8943f',
     outline: false,
     flat: false,
     blocky: 0,
-    width: 1.04, floorH: 1.0,
+    width: 1.06, floorH: 0.94,
     lego: true,
   },
   // Minecraft-like blocks: sizes snap to half units, colours snap to a small
@@ -224,35 +225,37 @@ export const ART = {
     width: 1.0, floorH: 1.0,
     minecraft: true,
   },
-  // Anime: flat, high-key pastel colour with a clean dark ink outline. Slimmer
-  // and a little taller than Cartoon, which is chunky and uses bold colours.
+  // Anime: slender, tall, delicate shapes with thin ink outlines and one cel
+  // shadow step. Cartoon is squat, chunky and bold with a thick outline.
   anime: {
-    sky: '#bfe8ff',
-    fog: '#d2f0ff', fogNear: 58, fogFar: 155,
-    sun: '#ffffff', sunI: 1.8,
-    ambientSky: '#f4fbff', ambientGround: '#a8cfe8', ambientI: 2.3,
-    ground: ['#000000', '#8fe3b5', '#c6d2e8', '#fbfbff', '#e8c79c', '#4fc3f7', '#ff9ed8'],
+    sky: '#b9e2ff',
+    fog: '#d2ecff', fogNear: 75, fogFar: 195,
+    sun: '#ffffff', sunI: 1.6,
+    ambientSky: '#f6fbff', ambientGround: '#b4d2e8', ambientI: 1.9,
+    ground: ['#000000', '#9be8c2', '#cfdaec', '#ffffff', '#eccfa7', '#5fc8f2', '#ffb1de'],
     wet: 0,
-    grass: { count: 1200, flowerCount: 220, height: 0.34, radius: 10 },
-    leaf: ['#58d690', '#78eba8', '#45c37c'],
-    trunk: '#b07a5c',
-    rock: '#c8d6e6', metal: '#b3bfd2', wood: '#e2ac76',
-    outline: true, outlineCol: '#10141f', outlineSize: 0.065,
+    grass: { count: 1300, flowerCount: 220, height: 0.30, radius: 10 },
+    leaf: ['#63d99b', '#84efb4', '#4ec78a'],
+    trunk: '#b98b70',
+    rock: '#cfdceb', metal: '#b8c4d6', wood: '#e0b080',
+    outline: true, outlineCol: '#1a2742', outlineSize: 0.033,
     flat: true,
-    blocky: 0,
-    width: 1.0, floorH: 1.05,
     anime: true,
+    blocky: 0,
+    width: 0.88, floorH: 1.16,
   },
 };
 
 // Chicago is the old default Greywater look, kept exactly as the default.
 ART.chicago = ART.greywater;
 
-// Small colour palettes for the two toy/block looks.
-const LEGO_PALETTE = [
-  '#e63b2e', '#ff8a1f', '#ffd633', '#35c94a', '#2f8fe8', '#35d0e0',
-  '#9b5de5', '#ff6fae', '#f7f7f2', '#3a3f46', '#8fe03a', '#a8642e',
+// Small colour palettes for the two toy/block looks. The Lego box holds the
+// primaries, white and grey. Bricks pick from this list per brick.
+export const LEGO_BRICK_COLORS = [
+  '#e63b2e', '#f2c21a', '#2f8fe8', '#34c44a', '#f7f7f2', '#aab2bb',
+  '#ff8a1f', '#35c5d6',
 ];
+const LEGO_PALETTE = [...LEGO_BRICK_COLORS, '#3a3f46'];
 const MC_PALETTE = [
   '#5a9e37', '#3f7f2a', '#7a5a3a', '#9c6b3f', '#7f7f7f', '#9a9a9a',
   '#4b4b4b', '#b06a4a', '#c9b28a', '#d9d4c4', '#3b6fa0', '#2f5a85',
@@ -381,24 +384,34 @@ export function styleColour(hex, style) {
     return toHex(mix(cool, c, 0.52).map((v) => v * 0.74 + 0.015));
   }
   if (style === 'cartoon') {
+    // bold toy-box primaries: heavy saturation and a bright lift. Neutral
+    // greys have no hue to push, so they take strong toy colours by tone:
+    // golden trim, orange walls, blue roofs and deep blue shadows.
     const g = lum(c);
-    return toHex(mix([g, g, g], c, 1.45).map((v) => clamp01(v * 1.06 + 0.02)));
+    if (Math.max(...c) - Math.min(...c) < 0.10) {
+      if (g > 0.72) return '#ffcc33';
+      if (g > 0.48) return '#f5762a';
+      if (g > 0.27) return '#2a70dc';
+      return '#1a3375';
+    }
+    const out = mix([g, g, g], c, 1.72);
+    return toHex(out.map((v) => clamp01(v * 1.12 + 0.02)));
   }
   if (style === 'realistic') {
-    // muted brick and stone: keep the real wall hue, add a warm stone cast,
-    // and lift shadows so walls read as real masonry in soft daylight
+    // natural daylight masonry: keep the real wall hue, only a light warm
+    // stone cast, and open the shadows so red brick and cream trim read true
     const g = lum(c);
-    let out = mix(c, [g, g, g], 0.12);
-    out = mix(out, [g * 1.06, g * 0.99, g * 0.88], 0.16);
-    return toHex(out.map((v) => clamp01(v * 0.98 + 0.06)));
+    let out = mix(c, [g, g, g], 0.10);
+    out = mix(out, [1.0, 0.96, 0.88], 0.08);
+    return toHex(out.map((v) => clamp01(v * 1.04 + 0.07)));
   }
   if (style === 'lego') return nearestPalette(c, LEGO_PALETTE);
   if (style === 'minecraft') return nearestPalette(c, MC_PALETTE);
   if (style === 'anime') {
-    // bright, airy, cool pastel
+    // clean, cool pastel: lighter and airier than Cartoon
     const g = lum(c);
-    const out = mix([g, g, g], c, 1.5);
-    return toHex([out[0] * 0.94, out[1], out[2] * 1.08].map((v) => clamp01(v * 0.74 + 0.26)));
+    const out = mix([g, g, g], c, 1.55);
+    return toHex([out[0] * 0.93, out[1] * 0.99, out[2] * 1.09].map((v) => clamp01(v * 0.86 + 0.13)));
   }
   if (style === 'paper') {
     // paper: keep most of the colour, pull it a little toward its own warm grey
