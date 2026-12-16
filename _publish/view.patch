@@ -1,0 +1,65 @@
+--- studio/view.js
++++ studio/view.js
+@@ -227,6 +227,26 @@
+         base *= 1.0 - joint * 0.12;
+       }
+     }
++    if (id > 2.5 && id < 3.5) {
++      // damp sidewalk after rain: a darker tone and a soft sheen that is
++      // strongest at the road edge and fades to dry further out. The green
++      // id-channel holds the nearest road direction and distance for the cell,
++      // so this costs no extra texture read in the frame.
++      vec2 cf = fract(uv * uN);
++      if (rl > 0.5) {
++        float code = rl - 1.0;
++        float dir = floor(code / 4.0);
++        float k = floor(code - dir * 4.0) + 1.0;
++        float dRoad = (k - 1.0) + (dir < 0.5 ? cf.x : (dir < 1.5 ? 1.0 - cf.x : (dir < 2.5 ? cf.y : 1.0 - cf.y)));
++        float wet = 1.0 - smoothstep(0.0, 3.0, dRoad);
++        if (wet > 0.001) {
++          vec3 sky = mix(uFogColor, vec3(0.80, 0.88, 0.93), 0.35);
++          base *= mix(1.0, 0.52, wet);
++          base = mix(base, base * vec3(0.92, 0.96, 1.02), wet * 0.6);
++          base += sky * wet * 0.20;
++        }
++      }
++    }
+     if (id > 4.5 && id < 5.5) {
+       float w = sin((uv.x + uv.y) * 22.0 + uTime * 0.6) * 0.5 + 0.5;
+       base *= 0.95 + w * 0.07;
+@@ -295,7 +315,9 @@
+         seam = max(seam, smoothstep(0.64, 0.69, cf.y) * (1.0 - smoothstep(0.69, 0.74, cf.y)));
+       }
+       if (kerb > 0.0) {
+-        base = mix(base, vec3(0.64, 0.64, 0.61), kerb * 0.9);
++        vec3 skyC = mix(uFogColor, vec3(0.80, 0.88, 0.93), 0.35);
++        vec3 curb = mix(vec3(0.36, 0.38, 0.38), skyC, 0.24);
++        base = mix(base, curb, kerb * 0.9);
+         base *= 1.0 - seam * 0.22;
+       }
+       if (rl > 8.5) {
+@@ -2233,6 +2255,24 @@
+     } else if (tile.tx === 0 && tile.tz === 1) {
+       for (let cz = 175; cz <= 220; cz++) d[(cz * N + 245) * 2 + 1] = 8;
+     }
++    // Sidewalk wetness: pack the nearest road direction (0 left, 1 right,
++    // 2 down, 3 up) and distance in cells (1..3) into the unused green byte of
++    // sidewalk cells, so the shader needs no extra texture reads for damp edges.
++    for (let cz = 0; cz < N; cz++) {
++      for (let cx = 0; cx < N; cx++) {
++        const idx = cz * N + cx;
++        if (cells[idx] !== SURF.SIDEWALK) continue;
++        const gx = baseX + cx, gz = baseZ + cz;
++        let best = 9, bdir = 0;
++        for (let s = 1; s <= 3; s++) {
++          if (s < best && get(gx - s, gz) === SURF.CEMENT) { best = s; bdir = 0; }
++          if (s < best && get(gx + s, gz) === SURF.CEMENT) { best = s; bdir = 1; }
++          if (s < best && get(gx, gz - s) === SURF.CEMENT) { best = s; bdir = 2; }
++          if (s < best && get(gx, gz + s) === SURF.CEMENT) { best = s; bdir = 3; }
++        }
++        if (best <= 3) d[idx * 2 + 1] = 1 + bdir * 4 + (best - 1);
++      }
++    }
+     tv.idTex.needsUpdate = true;
+   }
+ 

@@ -1,0 +1,20 @@
+name: Sync studio wet sidewalks pass 14
+on: push
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch and commit
+        run: |
+          set -euo pipefail
+          patch -p0 < _publish/view.patch
+          echo "f2187da46bb0f4e5c2388b1c8b341e4c759613e960e2b45b4bb05430cdd8c59b  studio/view.js" | sha256sum -c -
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add studio/view.js
+          git rm -r _publish .github/workflows/sync-studio.yml
+          git commit -m "Add Realistic wet sidewalks and kerbs"
+          git push origin HEAD:main
