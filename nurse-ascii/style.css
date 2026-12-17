@@ -122,11 +122,11 @@
       linear-gradient(rgba(242,195,107,.4),rgba(242,195,107,.4)) center/100% 1px no-repeat;
     opacity:.65;
   }
-  .tick{position:absolute;background:rgba(242,195,107,.5);border-radius:2px;pointer-events:none}
-  .tick.n,.tick.s{left:50%;width:1px;height:8px;margin-left:-.5px}
-  .tick.n{top:6px}.tick.s{bottom:6px}
-  .tick.e,.tick.w{top:50%;height:1px;width:8px;margin-top:-.5px}
-  .tick.e{right:6px}.tick.w{left:6px}
+  .stick .tick{position:absolute;background:rgba(242,195,107,.5);border-radius:2px;pointer-events:none}
+  .stick .tick.n,.stick .tick.s{left:50%;width:1px;height:8px;margin-left:-.5px}
+  .stick .tick.n{top:6px}.stick .tick.s{bottom:6px}
+  .stick .tick.e,.stick .tick.w{top:50%;height:1px;width:8px;margin-top:-.5px}
+  .stick .tick.e{right:6px}.stick .tick.w{left:6px}
   .knob{
     position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;z-index:2;
     background:radial-gradient(circle at 36% 28%,#c9eefb 0%,#7fc2e1 38%,#3a6d86 76%,#1e3d4e 100%);
