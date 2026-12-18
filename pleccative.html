@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3ecdb">
+<meta name="description" content="A small phone toy that shows pleccative numbers on a Y and in the plane.">
+<title>Pleccative playground</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%231f1c2e'/%3E%3Cpath d='M20 22 L31 22 M20 22 L14 12 M20 22 L14 32' stroke='%23fffaf0' stroke-width='3.4' stroke-linecap='round'/%3E%3Ccircle cx='31' cy='22' r='3.4' fill='%23e8603a'/%3E%3Ccircle cx='14' cy='12' r='3.4' fill='%2333b58c'/%3E%3Ccircle cx='14' cy='32' r='3.4' fill='%235b84f0'/%3E%3C/svg%3E">
+<style>
+:root{
+  --paper:#f3ecdb; --card:#fffaf0; --ink:#1f1c2e; --muted:#5c5648;
+  --pos:#c93e1c; --ple:#087f5b; --neg:#2a55c9; --off:#6d3bc4; --gold:#f2b441;
+  --serif:"Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,Georgia,serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;color:var(--ink);font:16px/1.45 var(--sans);
+  background-color:var(--paper);
+  background-image:radial-gradient(#dcd1b8 1.2px,transparent 1.3px);
+  background-size:20px 20px;
+  -webkit-tap-highlight-color:transparent;
+}
+button{font-family:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid #1a6fe0;outline-offset:2px}
+.wrap{max-width:470px;margin:0 auto;padding:16px 14px 28px;padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+
+/* header */
+.top{display:flex;flex-direction:column;gap:4px}
+.brand{display:flex;align-items:center;gap:10px}
+.mark{width:38px;height:38px;flex:none}
+h1{margin:0;font:800 27px/1.05 var(--serif);letter-spacing:-.015em}
+.tag{margin:0;font-size:14.5px;color:var(--muted)}
+
+/* tabs */
+.tabs{display:flex;gap:4px;margin:14px 0 12px;padding:4px;background:#e6dbc2;border:2px solid var(--ink);border-radius:16px}
+.tabs [role="tab"]{flex:1;min-height:44px;padding:6px 4px;border:0;border-radius:11px;background:transparent;font:700 14.5px/1.15 var(--sans)}
+.tabs [role="tab"][aria-selected="true"]{background:var(--ink);color:var(--card)}
+
+/* stage */
+.stage{background:var(--card);border:2px solid var(--ink);border-radius:20px;box-shadow:0 4px 0 var(--ink);overflow:hidden}
+.stage svg{display:block;width:100%;height:auto;touch-action:manipulation;
+  background-image:radial-gradient(#e7ddc6 1.1px,transparent 1.2px);background-size:16px 16px;
+  font-family:var(--sans);font-weight:800;user-select:none;-webkit-user-select:none}
+.cap{margin:8px 2px 0;font-size:13.5px;color:var(--muted)}
+
+/* cards */
+.card{margin-top:12px;padding:14px;background:var(--card);border:2px solid var(--ink);border-radius:18px;box-shadow:0 3px 0 var(--ink)}
+.card h2{margin:0 0 4px;font:800 19px/1.2 var(--serif);letter-spacing:-.01em}
+.lede{margin:0 0 10px;font-size:14px;color:var(--muted)}
+
+/* buttons */
+.btn{min-height:44px;padding:0 12px;border:2px solid var(--ink);border-radius:12px;background:#fff;font:700 14.5px/1.15 var(--sans);box-shadow:0 3px 0 var(--ink);transition:transform .06s,box-shadow .06s}
+.btn.primary{background:var(--gold)}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 var(--ink)}
+
+/* adder */
+.pick{margin-top:10px}
+.pick-head{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.pill{width:28px;height:28px;border-radius:9px;background:var(--ink);color:var(--card);font-weight:800;font-size:14px;display:grid;place-items:center;flex:none}
+.pill.b{background:var(--gold);color:var(--ink)}
+.cval{font:800 22px/1 var(--serif);min-width:34px}
+.signs{display:flex;gap:6px;margin-left:auto}
+.signs button{width:50px;height:42px;border:2px solid var(--ink);border-radius:11px;background:#fff;font:800 20px/1 var(--sans);box-shadow:0 3px 0 var(--ink);transition:transform .06s,box-shadow .06s}
+.signs button[data-sign="+"][aria-pressed="true"]{background:var(--pos);color:#fff}
+.signs button[data-sign="-"][aria-pressed="true"]{background:var(--neg);color:#fff}
+.signs button[data-sign="|"][aria-pressed="true"]{background:var(--ple);color:#fff}
+.signs button[aria-pressed="true"]{box-shadow:0 1px 0 var(--ink);transform:translateY(2px)}
+.sizes{display:flex;gap:6px}
+.sizes button{flex:1;min-width:0;height:44px;border:2px solid var(--ink);border-radius:11px;background:#fff;font:800 17px/1 var(--sans);box-shadow:0 3px 0 var(--ink);transition:transform .06s,box-shadow .06s}
+.sizes button[aria-pressed="true"]{background:var(--ink);color:var(--card);box-shadow:0 1px 0 var(--ink);transform:translateY(2px)}
+.sum{margin:12px 0 0;text-align:center;font:800 27px/1.2 var(--serif);letter-spacing:.01em;font-variant-numeric:tabular-nums}
+
+/* demo */
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:2px 0 10px}
+.seg2 .btn{padding:0 6px;white-space:nowrap;font-size:14px}
+.btn[aria-pressed="true"]{background:var(--ink);color:var(--card);box-shadow:0 1px 0 var(--ink);transform:translateY(2px)}
+.ans{display:flex;flex-direction:column;gap:7px}
+.ansRow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 12px;border:2px solid var(--ink);border-radius:12px;background:#fff;opacity:.5}
+.ansRow.on{opacity:1;background:#fff4d8;box-shadow:0 3px 0 var(--ink)}
+.ansRow .ex{font-weight:700;font-size:14.5px}
+.ansRow .an{font:800 23px/1.1 var(--serif)}
+.work{margin:10px 0 0;font-size:14px;color:var(--muted);min-height:20px}
+.kicker{margin:10px 0 0;font:800 16px/1.35 var(--serif);
+  background:linear-gradient(transparent 58%,#f8d27a 58%,#f8d27a 92%,transparent 92%);
+  display:inline-block;padding:0 2px}
+
+/* multiply */
+.mult{display:flex;align-items:center;gap:8px;margin-top:4px}
+.mult svg{width:148px;height:148px;flex:none;overflow:visible;font-family:var(--sans);font-weight:800;user-select:none;-webkit-user-select:none}
+.rotor{transform-box:view-box;transform-origin:50% 50%;transition:transform .5s cubic-bezier(.2,.85,.3,1.1)}
+.mult-side{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.mult-now{margin:0;font:800 20px/1.25 var(--serif);min-height:50px}
+.seq{display:flex;align-items:center;justify-content:center;gap:5px;margin-top:10px;flex-wrap:wrap}
+.seq span{padding:4px 10px;border:2px solid var(--ink);border-radius:999px;background:#fff;font-weight:800;font-size:15px;opacity:.6;white-space:nowrap}
+.seq span.on{background:var(--gold);opacity:1;box-shadow:0 2px 0 var(--ink)}
+.seq i{font-style:normal;font-weight:800;color:var(--muted)}
+
+/* free tab */
+.chips{display:flex;gap:8px;margin-top:4px}
+.chip{flex:1;min-width:0;min-height:58px;padding:5px 6px;border:2px solid var(--ink);border-radius:13px;background:#fff;box-shadow:0 3px 0 var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;transition:transform .06s,box-shadow .06s}
+.chip .ck{font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.chip .cv{font:800 19px/1.1 var(--serif);white-space:nowrap}
+.chip[aria-pressed="true"]{background:var(--gold);box-shadow:0 1px 0 var(--ink);transform:translateY(2px)}
+.chip[aria-pressed="true"] .ck{color:var(--ink)}
+.row2{display:flex;gap:8px;margin-top:10px}
+.row2 .btn{flex:1;padding:0 6px;font-size:14px}
+.detail{margin:6px 0 0;font-size:13.5px;color:var(--muted);text-align:center}
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.steps span{display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border:1.5px solid #cfc3a6;border-radius:999px;font-size:12.5px;background:#fff;white-space:nowrap}
+.steps i{width:9px;height:9px;border-radius:50%;flex:none}
+
+footer{margin-top:18px;text-align:center;font-size:12.5px;color:var(--muted)}
+
+@media (prefers-reduced-motion:reduce){
+  .rotor{transition:none}
+  .btn,.signs button,.sizes button,.chip{transition:none}
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="10" fill="#1f1c2e"/>
+        <path d="M20 22 L31 22 M20 22 L14 12 M20 22 L14 32" stroke="#fffaf0" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+        <circle cx="31" cy="22" r="3.4" fill="#e8603a"/>
+        <circle cx="14" cy="12" r="3.4" fill="#33b58c"/>
+        <circle cx="14" cy="32" r="3.4" fill="#5b84f0"/>
+      </svg>
+      <h1>Pleccative playground</h1>
+    </div>
+    <p class="tag">Three arms. One zero. Add signs and watch them pull.</p>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Mode">
+    <button type="button" role="tab" id="tab-trapped" aria-selected="true" aria-controls="panel-trapped" data-mode="trapped">Trapped on the Y</button>
+    <button type="button" role="tab" id="tab-free" aria-selected="false" aria-controls="panel-free" tabindex="-1" data-mode="free">Free in the plane</button>
+  </div>
+
+  <!-- ============ TRAPPED ============ -->
+  <section id="panel-trapped" role="tabpanel" aria-labelledby="tab-trapped">
+    <div class="stage"><svg id="ySvg" viewBox="0 0 400 400" role="img" aria-label="Y dial"></svg></div>
+    <p class="cap">A and B slide toward zero. The bigger size wins.</p>
+
+    <section class="card" aria-labelledby="addTitle">
+      <h2 id="addTitle">Add two numbers</h2>
+      <p class="lede">Pick a sign and a size for A and for B.</p>
+
+      <div class="pick" data-which="A">
+        <div class="pick-head">
+          <span class="pill">A</span>
+          <span class="cval" id="valA">|2</span>
+          <div class="signs" role="group" aria-label="Sign for A">
+            <button type="button" data-sign="+" aria-pressed="false" aria-label="Plus for A">+</button>
+            <button type="button" data-sign="-" aria-pressed="false" aria-label="Minus for A">-</button>
+            <button type="button" data-sign="|" aria-pressed="false" aria-label="Pleccative for A">|</button>
+          </div>
+        </div>
+        <div class="sizes" role="group" aria-label="Size for A">
+          <button type="button" data-size="1" aria-pressed="false">1</button>
+          <button type="button" data-size="2" aria-pressed="false">2</button>
+          <button type="button" data-size="3" aria-pressed="false">3</button>
+          <button type="button" data-size="4" aria-pressed="false">4</button>
+          <button type="button" data-size="5" aria-pressed="false">5</button>
+          <button type="button" data-size="6" aria-pressed="false">6</button>
+        </div>
+      </div>
+
+      <div class="pick" data-which="B">
+        <div class="pick-head">
+          <span class="pill b">B</span>
+          <span class="cval" id="valB">|3</span>
+          <div class="signs" role="group" aria-label="Sign for B">
+            <button type="button" data-sign="+" aria-pressed="false" aria-label="Plus for B">+</button>
+            <button type="button" data-sign="-" aria-pressed="false" aria-label="Minus for B">-</button>
+            <button type="button" data-sign="|" aria-pressed="false" aria-label="Pleccative for B">|</button>
+          </div>
+        </div>
+        <div class="sizes" role="group" aria-label="Size for B">
+          <button type="button" data-size="1" aria-pressed="false">1</button>
+          <button type="button" data-size="2" aria-pressed="false">2</button>
+          <button type="button" data-size="3" aria-pressed="false">3</button>
+          <button type="button" data-size="4" aria-pressed="false">4</button>
+          <button type="button" data-size="5" aria-pressed="false">5</button>
+          <button type="button" data-size="6" aria-pressed="false">6</button>
+        </div>
+      </div>
+
+      <p class="sum" id="sumLine" aria-live="polite">|2 + |3 = |5</p>
+    </section>
+
+    <section class="card" aria-labelledby="breakTitle">
+      <h2 id="breakTitle">Why three numbers break it</h2>
+      <p class="lede">In Trapped mode, brackets change the answer.</p>
+      <div class="seg2" role="group" aria-label="Bracket choice">
+        <button type="button" class="btn" id="brL" aria-pressed="true">(-3 + 5) + |4</button>
+        <button type="button" class="btn" id="brR" aria-pressed="false">-3 + (5 + |4)</button>
+      </div>
+      <div class="ans">
+        <div class="ansRow on" id="rowL"><span class="ex">(-3 + 5) + |4</span><span class="an" id="ansL">|2</span></div>
+        <div class="ansRow" id="rowR"><span class="ex">-3 + (5 + |4)</span><span class="an" id="ansR">-2</span></div>
+      </div>
+      <p class="work" id="workLine" aria-live="polite"></p>
+      <p><span class="kicker">Same numbers. Two answers. Brackets matter.</span></p>
+    </section>
+
+    <section class="card" aria-labelledby="multTitle">
+      <h2 id="multTitle">Multiply by -1</h2>
+      <div class="mult">
+        <svg id="dialSvg" viewBox="0 0 200 200" role="img" aria-label="A dial with three arms: +1 at the right, -1 at the down-left, and |1 at the up-left.">
+          <line x1="100" y1="100" x2="160" y2="100" stroke="#c93e1c" stroke-width="5" stroke-linecap="round" opacity=".35"/>
+          <line x1="100" y1="100" x2="70" y2="48" stroke="#087f5b" stroke-width="5" stroke-linecap="round" opacity=".35"/>
+          <line x1="100" y1="100" x2="70" y2="152" stroke="#2a55c9" stroke-width="5" stroke-linecap="round" opacity=".35"/>
+          <circle cx="160" cy="100" r="7" fill="#c93e1c"/>
+          <circle cx="70" cy="48" r="7" fill="#087f5b"/>
+          <circle cx="70" cy="152" r="7" fill="#2a55c9"/>
+          <text x="182" y="100" dy="0.36em" text-anchor="middle" font-size="15" fill="#c93e1c">+1</text>
+          <text x="58" y="29" dy="0.36em" text-anchor="middle" font-size="15" fill="#087f5b">|1</text>
+          <text x="58" y="171" dy="0.36em" text-anchor="middle" font-size="15" fill="#2a55c9">-1</text>
+          <g id="rotor" class="rotor">
+            <line x1="100" y1="100" x2="140" y2="100" stroke="#1f1c2e" stroke-width="5" stroke-linecap="round"/>
+            <polygon points="151,100 137,91 137,109" fill="#1f1c2e"/>
+          </g>
+          <circle cx="100" cy="100" r="5.5" fill="#1f1c2e" stroke="#fffaf0" stroke-width="2"/>
+        </svg>
+        <div class="mult-side">
+          <p class="mult-now" id="multNow" aria-live="polite">Start at +1.</p>
+          <button type="button" class="btn primary" id="turnBtn">Turn 120°</button>
+        </div>
+      </div>
+      <div class="seq" id="multSeq" aria-hidden="true">
+        <span class="on">+1</span><i>→</i><span>-1</span><i>→</i><span>|1</span><i>→</i><span>+1</span>
+      </div>
+      <p class="cap">Each press turns the dial by 120°. Turn it twice: -1 × -1 = |1.</p>
+    </section>
+  </section>
+
+  <!-- ============ FREE ============ -->
+  <section id="panel-free" role="tabpanel" aria-labelledby="tab-free" hidden>
+    <div class="stage"><svg id="freeSvg" viewBox="0 0 400 400" role="img" aria-label="Triangular dot grid"></svg></div>
+    <p class="cap">Tap a dot to set the bright chip. Arrow tips add up tip to tail.</p>
+
+    <section class="card" aria-labelledby="freeTitle">
+      <h2 id="freeTitle">Tap a dot to set a number</h2>
+      <p class="lede">Tap a dot to set A, then B, then C. Tap a chip to pick a number again.</p>
+      <div class="chips" role="group" aria-label="Number to set with the next tap">
+        <button type="button" class="chip" data-slot="0" aria-pressed="true"><span class="ck">Set A</span><span class="cv" id="cvA">1</span></button>
+        <button type="button" class="chip" data-slot="1" aria-pressed="false"><span class="ck">Set B</span><span class="cv" id="cvB">w</span></button>
+        <button type="button" class="chip" data-slot="2" aria-pressed="false"><span class="ck">Set C</span><span class="cv" id="cvC">w²</span></button>
+      </div>
+      <div class="row2">
+        <button type="button" class="btn primary" id="shuffleBtn">Shuffle order</button>
+        <button type="button" class="btn" id="resetFree">Show 1 + w + w²</button>
+      </div>
+      <p class="sum" id="freeEq" aria-live="polite">1 + w + w² = 0</p>
+      <p class="detail" id="freeDetail">As pairs (a, b): A + B = (1, 1), total = (0, 0).</p>
+      <div class="steps">
+        <span><i style="background:var(--pos)"></i>+1: one step right</span>
+        <span><i style="background:var(--ple)"></i>w = |1: one step up-left</span>
+        <span><i style="background:var(--neg)"></i>w² = -1: one step down-left</span>
+      </div>
+    </section>
+  </section>
+
+  <footer>
+    <p>Free to use. If it helps, you can buy me a coffee.</p>
+    <!-- Coffee link placeholder: change the line above into a link to the buy-me-a-coffee page when it is ready. -->
+  </footer>
+</main>
+
+<script>
+(function(){
+'use strict';
+const $=(s,r)=>(r||document).querySelector(s);
+const $$=(s,r)=>Array.from((r||document).querySelectorAll(s));
+const C={ink:'#1f1c2e',card:'#fffaf0',pos:'#c93e1c',ple:'#087f5b',neg:'#2a55c9',gold:'#f2b441',dot:'#ada084',off:'#6d3bc4'};
+const COL={'+':C.pos,'|':C.ple,'-':C.neg,'0':C.ink};
+const reduce=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const ease=t=>1-Math.pow(1-t,3);
+const f1=n=>String(Math.round(n*10)/10);
+
+/* ---------------- Trapped math ---------------- */
+function tAdd(a,b){
+  if(a.m===0)return {s:b.s,m:b.m};
+  if(b.m===0)return {s:a.s,m:a.m};
+  if(a.s===b.s)return {s:a.s,m:a.m+b.m};
+  if(a.m===b.m)return {s:'0',m:0};
+  return a.m>b.m?{s:a.s,m:a.m-b.m}:{s:b.s,m:b.m-a.m};
+}
+function tFmt(n){return n.m===0?'0':(n.s==='|'?'|'+n.m:n.s==='-'?'-'+n.m:String(n.m));}
+const ARM_NAME={'+':'positive','|':'pleccative','-':'negative','0':'zero'};
+
+/* ---------------- Trapped drawing ---------------- */
+const ySvg=$('#ySvg');
+const CX=200,CY=204,REACH=168;
+const DIR={'+':[1,0],'|':[-0.5,-0.8660254],'-':[-0.5,0.8660254]};
+const PERP={'+':[0,1],'|':[0.8660254,-0.5],'-':[0.8660254,0.5]};
+function xy(sg,units,lane,U){const d=DIR[sg],p=PERP[sg];return [CX+d[0]*units*U+p[0]*lane,CY+d[1]*units*U+p[1]*lane];}
+function yBase(n,U){
+  let s='';
+  for(const sg of ['+','|','-']){const [tx,ty]=xy(sg,n,0,U);
+    s+=`<line x1="${CX}" y1="${CY}" x2="${f1(tx)}" y2="${f1(ty)}" stroke="${COL[sg]}" stroke-width="5" stroke-linecap="round" opacity="0.3"/>`;}
+  for(const sg of ['+','|','-'])for(let k=1;k<=n;k++){const [x,y]=xy(sg,k,0,U);
+    s+=`<circle cx="${f1(x)}" cy="${f1(y)}" r="${U>20?2:1.7}" fill="${C.ink}" opacity="0.28"/>`;}
+  for(const sg of ['+','|','-']){const [x,y]=xy(sg,n+24/U,0,U);
+    const g=(x1,y1,x2,y2)=>`<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" stroke="${COL[sg]}" stroke-width="3.6" stroke-linecap="round"/>`;
+    s+=sg==='+'?g(x-7,y,x+7,y)+g(x,y-7,x,y+7):sg==='|'?g(x,y-8,x,y+8):g(x-7,y,x+7,y);}
+  s+=`<circle cx="${CX}" cy="${CY}" r="4.5" fill="${C.ink}"/>`;
+  return s;
+}
+function marker(x,y,txt,color,r,fs,badge,bx,by){
+  let s=`<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}" fill="${color}" stroke="${C.card}" stroke-width="2.5"/>`;
+  s+=`<text x="${f1(x)}" y="${f1(y)}" dy="0.36em" text-anchor="middle" font-size="${fs}" fill="#fff">${txt}</text>`;
+  if(badge){const cx=f1(x+bx),cy=f1(y+by);
+    s+=`<circle cx="${cx}" cy="${cy}" r="7.5" fill="${C.ink}" stroke="${C.card}" stroke-width="2"/>`;
+    s+=`<text x="${cx}" y="${cy}" dy="0.36em" text-anchor="middle" font-size="10" fill="#fff">${badge}</text>`;}
+  return s;
+}
+const st={A:{s:'|',m:2},B:{s:'|',m:3}};
+let yAnim=0;
+function trappedFrame(p){
+  const A=st.A,B=st.B,R=tAdd(A,B);
+  const n=Math.max(6,A.m,B.m,R.m),U=REACH/n;
+  const t1=ease(clamp(p/0.55,0,1)),t2=ease(clamp((p-0.56)/0.42,0,1));
+  let rA=A.m,rB=B.m;
+  if(A.m>0&&B.m>0){
+    if(A.s===B.s){rA=A.m*(1-t1);rB=B.m*(1-t1);}
+    else{const mn=Math.min(A.m,B.m);rA=A.m-mn*t1;rB=B.m-mn*t1;}
+  }
+  const sameArm=A.m>0&&B.m>0&&A.s===B.s;
+  const lA=sameArm?-15:0,lB=sameArm?15:0;
+  let s=yBase(n,U);
+  const hideA=lA===0&&R.m>0&&A.s===R.s&&rA===R.m;
+  const hideB=lB===0&&R.m>0&&B.s===R.s&&rB===R.m;
+  if(A.m>0){const [x,y]=xy(A.s,rA,lA,U),[px,py]=PERP[A.s],t=tFmt(A);
+    s+=marker(x,y,t,COL[A.s],12,13,hideA?'':'A',-px*19,-py*19);}
+  if(B.m>0){const [x,y]=xy(B.s,rB,lB,U),[px,py]=PERP[B.s],t=tFmt(B),sg=sameArm?1:-1;
+    s+=marker(x,y,t,COL[B.s],12,13,hideB?'':'B',sg*px*19,sg*py*19);}
+  if(t2>0.02||p>=1){
+    if(R.m===0){
+      s+=`<g opacity="${f1(clamp(t2*1.6,0,1))}">`+marker(CX,CY,'0',C.ink,11,13,'=',0,22)+'</g>';
+    }else{
+      const [x,y]=xy(R.s,R.m*t2,0,U),[px,py]=PERP[R.s],t=tFmt(R);
+      s+=marker(x,y,t,C.ink,15.5,t.length>2?13:15,'=',px*24.5,py*24.5);
+    }
+  }
+  return s;
+}
+function playTrapped(){
+  cancelAnimationFrame(yAnim);
+  const A=st.A,B=st.B,R=tAdd(A,B);
+  ySvg.setAttribute('aria-label',`Y dial. A is ${tFmt(A)} on the ${ARM_NAME[A.s]} arm. B is ${tFmt(B)} on the ${ARM_NAME[B.s]} arm. The sum is ${tFmt(R)}.`);
+  if(reduce){ySvg.innerHTML=trappedFrame(1);return;}
+  const t0=performance.now(),DUR=980;
+  ySvg.innerHTML=trappedFrame(0);
+  const step=now=>{const p=clamp((now-t0)/DUR,0,1);ySvg.innerHTML=trappedFrame(p);if(p<1)yAnim=requestAnimationFrame(step);};
+  yAnim=requestAnimationFrame(step);
+}
+
+/* ---------------- Adder ---------------- */
+function renderAdder(){
+  for(const w of ['A','B']){
+    const n=st[w],box=$(`.pick[data-which="${w}"]`),val=$('.cval',box);
+    val.textContent=tFmt(n);val.style.color=COL[n.s];
+    $$('button[data-sign]',box).forEach(b=>b.setAttribute('aria-pressed',b.dataset.sign===n.s?'true':'false'));
+    $$('button[data-size]',box).forEach(b=>b.setAttribute('aria-pressed',+b.dataset.size===n.m?'true':'false'));
+  }
+  const A=st.A,B=st.B,R=tAdd(A,B);
+  $('#sumLine').innerHTML=`<span style="color:${COL[A.s]}">${tFmt(A)}</span> + <span style="color:${COL[B.s]}">${tFmt(B)}</span> = <span style="color:${COL[R.s]}">${tFmt(R)}</span>`;
+  playTrapped();
+}
+$('#addTitle').closest('.card').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const box=b.closest('.pick');if(!box)return;
+  const n=st[box.dataset.which];
+  if(b.dataset.sign!==undefined){n.s=b.dataset.sign;if(n.m===0)n.m=1;}
+  else if(b.dataset.size!==undefined){n.m=+b.dataset.size;if(n.s==='0')n.s='+';}
+  renderAdder();
+});
+
+/* ---------------- Why three numbers break it ---------------- */
+const D={m3:{s:'-',m:3},p5:{s:'+',m:5},pl4:{s:'|',m:4}};
+const dl1=tAdd(D.m3,D.p5),dlA=tAdd(dl1,D.pl4);
+const dr1=tAdd(D.p5,D.pl4),drA=tAdd(D.m3,dr1);
+$('#ansL').textContent=tFmt(dlA);$('#ansL').style.color=COL[dlA.s];
+$('#ansR').textContent=tFmt(drA);$('#ansR').style.color=COL[drA.s];
+const workL=`First -3 + 5 = ${tFmt(dl1)}. Then ${tFmt(dl1)} + |4 = ${tFmt(dlA)}.`;
+const workR=`First 5 + |4 = ${tFmt(dr1)}. Then -3 + ${tFmt(dr1)} = ${tFmt(drA)}.`;
+function setBracket(k){
+  const L=k==='L';
+  $('#brL').setAttribute('aria-pressed',L?'true':'false');
+  $('#brR').setAttribute('aria-pressed',L?'false':'true');
+  $('#rowL').classList.toggle('on',L);
+  $('#rowR').classList.toggle('on',!L);
+  $('#workLine').textContent=L?workL:workR;
+}
+$('#brL').addEventListener('click',()=>setBracket('L'));
+$('#brR').addEventListener('click',()=>setBracket('R'));
+setBracket('L');
+
+/* ---------------- Multiply by -1 ---------------- */
+const multVals=['+1','-1','|1'];
+let turns=0;
+const rotor=$('#rotor'),seqSpans=$$('#multSeq span');
+$('#turnBtn').addEventListener('click',()=>{
+  turns++;
+  rotor.style.transform=`rotate(${-120*turns}deg)`;
+  const idx=turns%4;
+  seqSpans.forEach((s,i)=>s.classList.toggle('on',i===idx));
+  $('#multNow').textContent=turns===0?'Start at +1.':`${multVals[(turns-1)%3]} × -1 = ${multVals[turns%3]}`;
+});
+
+/* ---------------- Free in the plane ---------------- */
+const HX=0.8660254,IDS=['A','B','C'];
+const PERMS=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
+const P={A:[1,0],B:[0,1],C:[-1,-1]};
+let active=0,order=[0,1,2],permIdx=0;
+const addP=(u,v)=>[u[0]+v[0],u[1]+v[1]];
+function colP(p){const a=p[0],b=p[1];
+  if(a===0&&b===0)return C.ink;
+  if(b===0&&a>0)return C.pos;
+  if(a===0&&b>0)return C.ple;
+  if(a===b&&a<0)return C.neg;
+  return C.off;}
+function fmtP(p){const a=p[0],b=p[1];
+  if(a===0&&b===0)return '0';
+  if(a===-1&&b===-1)return 'w²';
+  let s='';
+  if(a!==0)s+=String(a);
+  if(b!==0){const ab=Math.abs(b),w=ab===1?'w':ab+'w';
+    if(a===0)s+=(b<0?'-':'')+w;else s+=(b>0?' + ':' - ')+w;}
+  return s;}
+const normP=p=>Math.hypot(p[0]-p[1]/2,p[1]*HX);
+const GRID=[];
+for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++)if(Math.abs(a+b)<=2)GRID.push([a,b]);
+const GRID_NORM=2,MAXS=62,FIT=172;
+function freeScale(p0,p1,p2){
+  const s2=addP(p0,p1),tot=addP(s2,p2);
+  return Math.min(MAXS,FIT/Math.max(GRID_NORM,normP(s2),normP(tot)));
+}
+const freeSvg=$('#freeSvg');
+function badge(x,y,t,col){
+  return `<circle cx="${f1(x)}" cy="${f1(y)}" r="9" fill="${col}" stroke="${C.card}" stroke-width="2"/>`+
+    `<text x="${f1(x)}" y="${f1(y)}" dy="0.36em" text-anchor="middle" font-size="11.5" fill="#fff">${t}</text>`;
+}
+function arrowStr(A,B,col,w,letter){
+  const dx=B[0]-A[0],dy=B[1]-A[1],len=Math.hypot(dx,dy);
+  if(len<12)return badge(A[0]+16,A[1]-16,letter,col);
+  const ux=dx/len,uy=dy/len,hd=Math.min(12,len*0.5),hw=hd*0.55;
+  const bx=B[0]-ux*hd,by=B[1]-uy*hd;
+  let s=`<line x1="${f1(A[0])}" y1="${f1(A[1])}" x2="${f1(bx)}" y2="${f1(by)}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"/>`;
+  s+=`<polygon points="${f1(B[0])},${f1(B[1])} ${f1(bx-uy*hw)},${f1(by+ux*hw)} ${f1(bx+uy*hw)},${f1(by-ux*hw)}" fill="${col}"/>`;
+  const mx=A[0]+dx*0.42,my=A[1]+dy*0.42;
+  return s+badge(mx-uy*14.5,my+ux*14.5,letter,col);
+}
+function dashStr(A,B,col){
+  return `<line x1="${f1(A[0])}" y1="${f1(A[1])}" x2="${f1(B[0])}" y2="${f1(B[1])}" stroke="${col}" stroke-width="3" stroke-dasharray="6 6" stroke-linecap="round" opacity="0.55"/>`;
+}
+function renderFree(){
+  const p0=P[IDS[order[0]]],p1=P[IDS[order[1]]],p2=P[IDS[order[2]]];
+  const s2=addP(p0,p1),tot=addP(s2,p2);
+  const sc=freeScale(p0,p1,p2);
+  const fx=p=>[200+sc*(p[0]-p[1]/2),200-sc*(p[1]*HX)];
+  let s='';
+  for(const d of GRID){const pt=fx(d),o=(d[0]===0&&d[1]===0);
+    s+=`<circle cx="${f1(pt[0])}" cy="${f1(pt[1])}" r="${o?4.4:3.4}" fill="${o?C.ink:C.dot}"/>`;}
+  const O=fx([0,0]),p0s=fx(p0),s2s=fx(s2),tots=fx(tot);
+  s+=dashStr(O,fx(p2),colP(p2));
+  s+=dashStr(fx(p2),s2s,colP(p1));
+  s+=arrowStr(O,p0s,colP(p0),5.5,IDS[order[0]]);
+  s+=arrowStr(p0s,s2s,colP(p1),5.5,IDS[order[1]]);
+  s+=arrowStr(s2s,tots,colP(p2),5.5,IDS[order[2]]);
+  const txt=fmtP(tot),w=Math.max(28,18+7.4*txt.length),h=26;
+  s+=`<rect x="${f1(tots[0]-w/2)}" y="${f1(tots[1]-h/2)}" width="${f1(w)}" height="${h}" rx="13" fill="${C.ink}" stroke="${C.gold}" stroke-width="3"/>`;
+  s+=`<text x="${f1(tots[0])}" y="${f1(tots[1])}" dy="0.36em" text-anchor="middle" font-size="12.5" fill="#fff">${txt}</text>`;
+  freeSvg.innerHTML=s;
+  freeSvg.setAttribute('aria-label',`Triangular dot grid. A is ${fmtP(P.A)}, B is ${fmtP(P.B)}, C is ${fmtP(P.C)}. The total A + B + C is ${fmtP(tot)}.`);
+  for(let i=0;i<3;i++){$('#cv'+IDS[i]).textContent=fmtP(P[IDS[i]]);}
+  $$('.chip').forEach((c,i)=>c.setAttribute('aria-pressed',i===active?'true':'false'));
+  const terms=order.map(i=>({t:fmtP(P[IDS[i]]),c:colP(P[IDS[i]])}));
+  let eq=`<span style="color:${terms[0].c}">${terms[0].t}</span>`;
+  for(let k=1;k<3;k++){const t=terms[k].t;
+    eq+=t[0]==='-'?` - <span style="color:${terms[k].c}">${t.slice(1)}</span>`:` + <span style="color:${terms[k].c}">${t}</span>`;}
+  eq+=` = <span style="color:${colP(tot)}">${fmtP(tot)}</span>`;
+  $('#freeEq').innerHTML=eq;
+  let det=`As pairs (a, b): A + B = (${s2[0]}, ${s2[1]}), total = (${tot[0]}, ${tot[1]}).`;
+  if(tot[0]===0&&tot[1]===0)det+=' Zero! All three steps cancel.';
+  $('#freeDetail').textContent=det;
+}
+freeSvg.addEventListener('click',e=>{
+  const r=freeSvg.getBoundingClientRect();
+  if(!r.width||!r.height)return;
+  const x=(e.clientX-r.left)/r.width*400,y=(e.clientY-r.top)/r.height*400;
+  const p0=P[IDS[order[0]]],p1=P[IDS[order[1]]],p2=P[IDS[order[2]]];
+  const sc=freeScale(p0,p1,p2);
+  let best=null,bd=1e9;
+  for(const d of GRID){
+    const dx=x-(200+sc*(d[0]-d[1]/2)),dy=y-(200-sc*(d[1]*HX));
+    const dist=Math.hypot(dx,dy);
+    if(dist<bd){bd=dist;best=d;}
+  }
+  if(!best||bd>Math.max(20,sc*0.6))return;
+  P[IDS[active]]=[best[0],best[1]];
+  active=(active+1)%3;
+  renderFree();
+});
+$$('.chip').forEach(c=>c.addEventListener('click',()=>{active=+c.dataset.slot;renderFree();}));
+$('#shuffleBtn').addEventListener('click',()=>{
+  permIdx=(permIdx+1)%PERMS.length;order=PERMS[permIdx].slice();renderFree();
+});
+$('#resetFree').addEventListener('click',()=>{
+  P.A=[1,0];P.B=[0,1];P.C=[-1,-1];order=[0,1,2];permIdx=0;active=0;renderFree();
+});
+
+/* ---------------- Tabs ---------------- */
+const tabs=$$('[role="tab"]');
+function setMode(m,keepFocus){
+  tabs.forEach(t=>{
+    const on=t.dataset.mode===m;
+    t.setAttribute('aria-selected',on?'true':'false');
+    t.tabIndex=on?0:-1;
+    if(on&&keepFocus)t.focus();
+  });
+  $('#panel-trapped').hidden=m!=='trapped';
+  $('#panel-free').hidden=m!=='free';
+  if(m==='trapped')playTrapped();else renderFree();
+}
+tabs.forEach(t=>{
+  t.addEventListener('click',()=>setMode(t.dataset.mode));
+  t.addEventListener('keydown',e=>{
+    if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+    e.preventDefault();
+    const i=tabs.indexOf(t),n=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];
+    setMode(n.dataset.mode,true);
+  });
+});
+
+/* ---------------- Start ---------------- */
+renderAdder();
+renderFree();
+})();
+</script>
+</body>
+</html>
